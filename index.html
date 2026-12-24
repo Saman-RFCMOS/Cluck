@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VisaFlight Finder — Free & Low-Cost Verifiable Airline Holds</title>
+  <meta name="description" content="Find real, verifiable airline fare holds and 24-hour free cancellation policies for visa applications—direct from airlines, with zero fake tickets." />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --green-bg: #dcfce7;
+      --green-text: #166534;
+      --blue-bg: #dbeafe;
+      --blue-text: #1e40af;
+      --amber-bg: #fef3c7;
+      --amber-text: #92400e;
+      --red-bg: #fee2e2;
+      --red-text: #991b1b;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding-bottom: 4rem;
+    }
+
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #fff;
+      padding: 2.5rem 1.25rem 3.5rem;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+    }
+
+    .badge-top {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 0.85rem;
+    }
+
+    h1 {
+      font-size: clamp(1.6rem, 3.5vw, 2.35rem);
+      line-height: 1.2;
+      margin-bottom: 0.65rem;
+    }
+
+    .subtitle {
+      color: #cbd5e1;
+      max-width: 720px;
+      font-size: 1rem;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 1.25rem;
+      margin-top: -2rem;
+      position: relative;
+      z-index: 2;
+    }
+
+    .filters-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 1rem;
+      align-items: end;
+    }
+
+    label.field-label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    input[type="text"], input[type="date"], input[type="datetime-local"], select {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      color: var(--text);
+      background: #fff;
+    }
+
+    input:focus, select:focus {
+      outline: 2px solid var(--primary);
+      border-color: var(--primary);
+    }
+
+    .toggle-row {
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .checkbox-label input {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--primary);
+    }
+
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin: 1.5rem 0 1rem;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .banner {
+      border-radius: var(--radius);
+      padding: 1rem 1.15rem;
+      margin-top: 1rem;
+      font-size: 0.92rem;
+      display: flex;
+      gap: 0.75rem;
+      align-items: flex-start;
+    }
+
+    .banner-info { background: var(--blue-bg); color: var(--blue-text); border: 1px solid #bfdbfe; }
+    .banner-warn { background: var(--amber-bg); color: var(--amber-text); border: 1px solid #fde68a; }
+    .banner-hidden { display: none; }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1.15rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 1.2rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.9rem;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+
+    .card:hover {
+      border-color: #cbd5e1;
+      transform: translateY(-2px);
+    }
+
+    .card.ineligible {
+      opacity: 0.65;
+      border-style: dashed;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.5rem;
+    }
+
+    .airline-name {
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .feature-sub {
+      font-size: 0.84rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .iata-chip {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      background: #f1f5f9;
+      color: #334155;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .tag {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.22rem 0.55rem;
+      border-radius: 999px;
+    }
+
+    .tag-green { background: var(--green-bg); color: var(--green-text); }
+    .tag-blue  { background: var(--blue-bg);  color: var(--blue-text); }
+    .tag-amber { background: var(--amber-bg); color: var(--amber-text); }
+    .tag-red   { background: var(--red-bg);   color: var(--red-text); }
+
+    .meta-list {
+      list-style: none;
+      font-size: 0.88rem;
+      display: grid;
+      gap: 0.4rem;
+    }
+
+    .meta-list li {
+      display: flex;
+      gap: 0.45rem;
+    }
+
+    .meta-label {
+      font-weight: 600;
+      color: var(--text);
+      min-width: 82px;
+    }
+
+    .meta-value { color: var(--muted); }
+
+    .gotcha {
+      background: #f8fafc;
+      border-left: 3px solid #94a3b8;
+      padding: 0.55rem 0.7rem;
+      border-radius: 0 6px 6px 0;
+      font-size: 0.83rem;
+      color: #334155;
+    }
+
+    .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding-top: 0.65rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.5rem 0.8rem;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.12s ease;
+    }
+
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-outline { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-outline:hover { background: #f1f5f9; }
+    .btn-soft { background: #eff6ff; color: var(--primary); }
+    .btn-soft:hover { background: #dbeafe; }
+
+    details.guardrails {
+      margin-top: 2rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem 1.25rem;
+    }
+
+    details.guardrails summary {
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.98rem;
+    }
+
+    .guardrails-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .guardrails-grid strong { color: var(--text); display: block; margin-bottom: 0.25rem; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: #fff;
+      border-radius: var(--radius);
+      max-width: 480px;
+      width: 100%;
+      padding: 1.4rem;
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.25);
+    }
+
+    .modal h2 { font-size: 1.15rem; margin-bottom: 0.35rem; }
+    .modal p.modal-sub { font-size: 0.88rem; color: var(--muted); margin-bottom: 1rem; }
+    .modal-fields { display: grid; gap: 0.85rem; margin-bottom: 1.2rem; }
+    .modal-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: flex-end; }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 2.5rem 1rem;
+      background: #fff;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      color: var(--muted);
+    }
+
+    footer {
+      max-width: 1120px;
+      margin: 2.5rem auto 0;
+      padding: 0 1.25rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <span class="badge-top">100% Free &bull; Direct Airline Policies &bull; Verifiable PNRs</span>
+    <h1>Airline Hold &amp; 24-Hr Rule Finder for Visa Applicants</h1>
+    <p class="subtitle">
+      Skip sketchy fake-ticket generators. Filter 28 real airlines offering $0 fare holds, free 24-hour refundable bookings, or low-cost multi-day holds—and download a cancellation safety reminder so you never get stuck paying for a ticket.
+    </p>
+  </div>
+</header>
+
+<main class="container">
+  <section class="panel" aria-label="Filter airline hold policies">
+    <div class="filters-grid">
+      <div>
+        <label class="field-label" for="searchInput">Search Airline / Country</label>
+        <input type="text" id="searchInput" placeholder="e.g. Turkish, Emirates, UK, Asia..." />
+      </div>
+
+      <div>
+        <label class="field-label" for="regionSelect">Primary Region</label>
+        <select id="regionSelect">
+          <option value="ALL">All Regions (28 Airlines)</option>
+          <option value="Europe">Europe</option>
+          <option value="North America">North America</option>
+          <option value="Asia-Pacific">Asia-Pacific</option>
+          <option value="Middle East">Middle East</option>
+          <option value="Oceania">Oceania</option>
+          <option value="Africa">Africa</option>
+          <option value="Latin America">Latin America</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="field-label" for="strategySelect">Budget &amp; Mechanism</label>
+        <select id="strategySelect">
+          <option value="ALL">All Mechanisms</option>
+          <option value="free_hold">$0 Upfront (True Free Hold)</option>
+          <option value="free_refund_24h">$0 Net (Pay &amp; Refund in 24h)</option>
+          <option value="paid_hold">Paid Multi-Day Hold (2–15 Days)</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="field-label" for="durationSelect">Minimum Hold Needed</label>
+        <select id="durationSelect">
+          <option value="0">Any Duration (24h+)</option>
+          <option value="48">At least 48 hours (2 days)</option>
+          <option value="72">At least 72 hours (3 days)</option>
+          <option value="120">At least 5 days</option>
+          <option value="168">7 to 15 days</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="field-label" for="departureDate">Planned Departure Date</label>
+        <input type="date" id="departureDate" />
+      </div>
+    </div>
+
+    <div class="toggle-row">
+      <label class="checkbox-label">
+        <input type="checkbox" id="touchesUS" />
+        My itinerary flies to or from the United States (unlocks U.S. DOT 24-Hr Rule)
+      </label>
+      <button class="btn btn-outline" id="resetBtn" type="button">Reset Filters</button>
+    </div>
+  </section>
+
+  <!-- Dynamic contextual banners -->
+  <div id="usDotBanner" class="banner banner-info banner-hidden">
+    <div>
+      <strong>U.S. DOT 24-Hour Rule Active:</strong> For flights departing from or arriving in the U.S. booked <em>directly with any airline</em> at least <strong>7 days before departure</strong>, federal rules require the airline to offer either a free 24-hour full refund OR a free 24-hour fare hold—even on foreign carriers not listed below.
+    </div>
+  </div>
+
+  <div id="dateWarningBanner" class="banner banner-warn banner-hidden">
+    <div id="dateWarningText"></div>
+  </div>
+
+  <div class="stats-bar">
+    <span id="resultCount">Loading airlines...</span>
+    <span id="daysOutLabel"></span>
+  </div>
+
+  <section id="cardsGrid" class="cards-grid" aria-live="polite"></section>
+
+  <details class="guardrails" open>
+    <summary>Essential Visa Applicant Safety Checklist (Read Before Booking)</summary>
+    <div class="guardrails-grid">
+      <div>
+        <strong>1. Watch the Hold-Expiration Trap</strong>
+        Once a 24h or 72h hold expires, your PNR vanishes from the airline's system. If your embassy/VFS takes 5–10 days to check bookings, use a longer hold (Turkish Airlines 7–15d, United 7–14d, TAP 10d) or a fully refundable flex ticket.
+      </div>
+      <div>
+        <strong>2. Always Book Directly With the Airline</strong>
+        24-hour free cancellation rules and fare holds almost never apply to Online Travel Agencies (Expedia, Kayak redirects, Kiwi). Book directly on the carrier's official website.
+      </div>
+      <div>
+        <strong>3. Expect Refund Lag on 24h Cancellations</strong>
+        Even when a 24-hour refund is guaranteed, credit cards can take up to 7 business days to release the charge (longer on debit cards). Avoid using a debit card with tight rent/bill funds.
+      </div>
+      <div>
+        <strong>4. Confirm the Hold Option Before Paying</strong>
+        Airlines exclude promotional codes, codeshare partner flights, and certain origin countries from fare holds. Verify the "Hold" button is visible at checkout before entering card details.
+      </div>
+    </div>
+  </details>
+</main>
+
+<!-- Cancellation Reminder Modal -->
+<div id="reminderModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <h2 id="modalTitle">Set Cancellation / Expiry Safety Reminder</h2>
+    <p class="modal-sub" id="modalSubtitle"></p>
+
+    <div class="modal-fields">
+      <div>
+        <label class="field-label" for="bookedAtInput">When did (or will) you book?</label>
+        <input type="datetime-local" id="bookedAtInput" />
+      </div>
+      <div>
+        <label class="field-label" for="holdHoursSelect">Hold / Refund Window</label>
+        <select id="holdHoursSelect"></select>
+      </div>
+      <div>
+        <label class="field-label" for="pnrInput">Booking Reference / PNR (Optional)</label>
+        <input type="text" id="pnrInput" placeholder="e.g. AB12CD (stays local in your browser)" maxlength="20" />
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" id="closeModalBtn">Close</button>
+      <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-soft" id="gcalLink">Add to Google Calendar</a>
+      <button type="button" class="btn btn-primary" id="downloadIcsBtn">Download .ics File</button>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Policies verified as of late 2026. Airline rules and hold fees vary by route, fare class, and departure country—always confirm terms on the airline's official checkout page before paying. Open-source static tool; zero data leaves your browser.
+</footer>
+
+<script>
+  // =========================================================================
+  // CURATED AIRLINE DATASET (28 Airlines)
+  // Easy to move into data/airlines.json if you expand the repo later.
+  // =========================================================================
+  const AIRLINES = [
+    // --- $0 UPFRONT TRUE HOLDS ---
+    {
+      id: "american-airlines",
+      name: "American Airlines",
+      iata: "AA",
+      feature: "Free 24-Hr Fare Hold + 24-Hr Refund",
+      strategies: ["free_hold", "free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 upfront (no card charged)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 7,
+      regions: ["North America", "Latin America", "Europe", "Asia-Pacific"],
+      notes: "Best overall $0 option: holds on aa.com typically last until 11:59 PM the following day (often 24–38 hours) with zero payment required upfront.",
+      policyUrl: "https://www.aa.com/i18n/customer-service/faqs/reservations-and-tickets-faqs.jsp",
+      manageUrl: "https://www.aa.com/reservation/view/find-your-reservation"
+    },
+    {
+      id: "iberia",
+      name: "Iberia",
+      iata: "IB",
+      feature: "Pre-booking (24h Free / 72h Deposit)",
+      strategies: ["free_hold", "paid_hold"],
+      maxHours: 72,
+      durations: [24, 72],
+      costLabel: "$0 (24h) or €5–€10 deposit (72h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 5,
+      regions: ["Europe", "Latin America", "North America", "Africa"],
+      notes: "24h pre-booking is free on eligible routes; 72h hold costs €5 (short/medium-haul) or €10 (long-haul) and is deducted from the ticket if you buy. Auto-cancels after expiry.",
+      policyUrl: "https://www.iberia.com/us/pre-order/",
+      manageUrl: "https://www.iberia.com/us/manage-my-booking/"
+    },
+    {
+      id: "emirates",
+      name: "Emirates",
+      iata: "EK",
+      feature: "Hold My Fare",
+      strategies: ["free_hold", "paid_hold"],
+      maxHours: 72,
+      durations: [24, 72],
+      costLabel: "$0 (24h Economy) or paid up to 72h",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 4,
+      regions: ["Middle East", "Asia-Pacific", "Europe", "Africa", "Oceania", "North America"],
+      notes: "Economy cash fares only. Excludes departures from Argentina, Brazil, Chile, Greece, Japan, and Mexico. Paid 72h fee is refunded if you complete the purchase.",
+      policyUrl: "https://www.emirates.com/english/before-you-fly/travel/rules-and-notices/",
+      manageUrl: "https://www.emirates.com/english/manage-booking/"
+    },
+
+    // --- LONG MULTI-DAY PAID HOLDS (BEST FOR SLOW EMBASSIES) ---
+    {
+      id: "turkish-airlines",
+      name: "Turkish Airlines",
+      iata: "TK",
+      feature: "Hold the Price (Up to 15 Days)",
+      strategies: ["paid_hold"],
+      maxHours: 360,
+      durations: [24, 72, 168, 360],
+      costLabel: "Paid fee (refunded if ticketed)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 5,
+      regions: ["Europe", "Middle East", "Asia-Pacific", "Africa", "North America", "Latin America"],
+      notes: "One of the longest holds globally (1, 3, 7, or 15 days). 24h hold requires 5+ days advance; 3+ day holds require >10 days before departure. Free for eligible Miles&Smiles tiers.",
+      policyUrl: "https://www.turkishairlines.com/en-us/additional-services/hold-the-price/",
+      manageUrl: "https://www.turkishairlines.com/"
+    },
+    {
+      id: "united-airlines",
+      name: "United Airlines",
+      iata: "UA",
+      feature: "FareLock (3/7/14 Days) + 24-Hr Refund",
+      strategies: ["free_refund_24h", "paid_hold"],
+      maxHours: 336,
+      durations: [24, 72, 168, 336],
+      costLabel: "$0 (24h refund) or Paid FareLock",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 7,
+      regions: ["North America", "Europe", "Asia-Pacific", "Latin America", "Oceania"],
+      notes: "FareLock holds eligible United-operated itineraries for 3, 7, or 14 days (non-refundable fee). Also offers free 24-hour full refund on all fare classes when booked 7+ days out.",
+      policyUrl: "https://www.united.com/en/us/fly/reservations/farelock.html",
+      manageUrl: "https://www.united.com/en/us/manageres/mytrips"
+    },
+    {
+      id: "tap-air-portugal",
+      name: "TAP Air Portugal",
+      iata: "TP",
+      feature: "Time to Think (Up to 10 Days) + 24-Hr Refund",
+      strategies: ["free_refund_24h", "paid_hold"],
+      maxHours: 240,
+      durations: [24, 48, 120, 240],
+      costLabel: "$0 (24h refund) or ~€6–€10+ (2–10d)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 7,
+      regions: ["Europe", "Latin America", "North America", "Africa"],
+      notes: "Great for Schengen visas: Time to Think holds fares for 48h, 5 days, or 10 days (non-refundable fee; no promo codes/miles; only 1 active hold at a time). Also offers 24h online refund.",
+      policyUrl: "https://www.flytap.com/en-gb/bookings/time-to-think",
+      manageUrl: "https://www.flytap.com/en-gb/manage-booking"
+    },
+    {
+      id: "aegean-airlines",
+      name: "Aegean Airlines",
+      iata: "A3",
+      feature: "Hold My Booking (Up to 4–6 Days)",
+      strategies: ["paid_hold"],
+      maxHours: 96,
+      durations: [48, 96],
+      costLabel: "Small fee per passenger",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 7,
+      regions: ["Europe", "Middle East"],
+      notes: "Holds domestic flights from 2 days and international flights for 4 days (select routes up to 6 days). Great for Greece/Schengen visa appointments. Auto-cancels if unpaid.",
+      policyUrl: "https://en.aegeanair.com/plan/booking-info/hold-my-booking/",
+      manageUrl: "https://en.aegeanair.com/manage/my-booking/"
+    },
+
+    // --- 48h TO 72h PAID HOLDS (AND HYBRIDS) ---
+    {
+      id: "british-airways",
+      name: "British Airways",
+      iata: "BA",
+      feature: "24-Hr Cooling-Off Refund + 72-Hr Hold",
+      strategies: ["free_refund_24h", "paid_hold"],
+      maxHours: 72,
+      durations: [24, 72],
+      costLabel: "$0 (24h refund) or small fee (72h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 1,
+      regions: ["Europe", "North America", "Asia-Pacific", "Middle East", "Africa", "Latin America"],
+      notes: "Free 24-hour full refund on all direct ba.com flight bookings (except travel within 24h and BA Holidays). 72-hour Hold Price requires booking 21+ days before departure on select routes.",
+      policyUrl: "https://www.britishairways.com/content/information/legal/our-customer-commitment",
+      manageUrl: "https://www.britishairways.com/travel/managebooking/public/en_gb"
+    },
+    {
+      id: "qatar-airways",
+      name: "Qatar Airways",
+      iata: "QR",
+      feature: "Hold My Booking (24/48/72 Hrs)",
+      strategies: ["paid_hold"],
+      maxHours: 72,
+      durations: [24, 48, 72],
+      costLabel: "Non-refundable regional fee",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 4,
+      regions: ["Middle East", "Asia-Pacific", "Europe", "Africa", "North America", "Oceania"],
+      notes: "Available on Qatar-marketed flights (excludes Brazil departures and select partner segments). Requires 2–4 days advance depending on origin country. Auto-cancels if unpaid.",
+      policyUrl: "https://www.qatarairways.com/en/payment-options/hold-my-booking.html",
+      manageUrl: "https://www.qatarairways.com/en/manage-booking.html"
+    },
+    {
+      id: "klm",
+      name: "KLM Royal Dutch Airlines",
+      iata: "KL",
+      feature: "Time to Think (Up to 3 Days)",
+      strategies: ["paid_hold"],
+      maxHours: 72,
+      durations: [24, 48, 72],
+      costLabel: "Non-refundable fee (~€10–€30)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 4,
+      regions: ["Europe", "North America", "Latin America", "Asia-Pacific", "Africa", "Middle East"],
+      notes: "Locks fare for up to 3 days depending on route and departure window. Auto-cancels on expiry with email reminder beforehand. Free 24h cancellation applies on U.S.-touching routes.",
+      policyUrl: "https://www.klm.com/information/ticket-services/securing-your-ticket-price",
+      manageUrl: "https://www.klm.com/trip"
+    },
+    {
+      id: "air-france",
+      name: "Air France",
+      iata: "AF",
+      feature: "Time to Think (Up to 3 Days)",
+      strategies: ["paid_hold"],
+      maxHours: 72,
+      durations: [24, 48, 72],
+      costLabel: "Non-refundable fee (~€10–€30)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 4,
+      regions: ["Europe", "North America", "Latin America", "Asia-Pacific", "Africa", "Middle East"],
+      notes: "Identical Time to Think framework to sister airline KLM: reserve your fare for up to 72 hours for a non-refundable fee. Automatically expires if you don't pay.",
+      policyUrl: "https://wwws.airfrance.us/information/acheter/option-delai-de-reflexion",
+      manageUrl: "https://wwws.airfrance.us/trip"
+    },
+    {
+      id: "eva-air",
+      name: "EVA Air",
+      iata: "BR",
+      feature: "Hold Your Fare (Up to 72 Hrs)",
+      strategies: ["paid_hold"],
+      maxHours: 72,
+      durations: [72],
+      costLabel: "Small route-based fee",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 7,
+      regions: ["Asia-Pacific", "North America", "Europe"],
+      notes: "Reserves seat and fare for up to 72 hours on BR-operated flights booked more than 7 days before departure directly on evaair.com.",
+      policyUrl: "https://www.evaair.com/en-global/plan-and-book/book-online/benefits-of-book-online/",
+      manageUrl: "https://booking.evaair.com/flyeva/eva/b2c/manage-your-trip/log_in.aspx"
+    },
+    {
+      id: "cathay-pacific",
+      name: "Cathay Pacific",
+      iata: "CX",
+      feature: "24-Hr Free Member Cancel + Hold Your Fare",
+      strategies: ["free_refund_24h", "paid_hold"],
+      maxHours: 72,
+      durations: [24, 72],
+      costLabel: "$0 (24h for free members) or deposit",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 8,
+      regions: ["Asia-Pacific", "Europe", "North America", "Oceania", "Middle East"],
+      notes: "Sign up for a free Cathay membership and add your number at checkout to get free 24h online cancellation (>8 days before departure). Paid Hold Your Fare excludes departures from India.",
+      policyUrl: "https://www.cathaypacific.com/cx/en_ID/membership/24-hour-free-cancellation.html",
+      manageUrl: "https://www.cathaypacific.com/cx/en_HK/manage-booking/manage-booking-now.html"
+    },
+    {
+      id: "air-new-zealand",
+      name: "Air New Zealand",
+      iata: "NZ",
+      feature: "Fare Hold (3 Days)",
+      strategies: ["paid_hold"],
+      maxHours: 72,
+      durations: [72],
+      costLabel: "NZ$15–NZ$35 per booking (not per pax)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 21,
+      regions: ["Oceania", "Asia-Pacific", "North America"],
+      notes: "Flat fee per booking regardless of passenger count! Requires booking >21 days ahead on NZ-operated flights. On U.S. routes, even the hold fee is refundable within 24h by phone.",
+      policyUrl: "https://www.airnewzealand.com/fare-hold",
+      manageUrl: "https://www.airnewzealand.com/manage-bookings"
+    },
+    {
+      id: "flydubai",
+      name: "flydubai",
+      iata: "FZ",
+      feature: "Hold My Fare (24h Econ / 72h Biz)",
+      strategies: ["paid_hold"],
+      maxHours: 72,
+      durations: [24, 72],
+      costLabel: "From AED 29 (~$8, non-refundable)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 3,
+      regions: ["Middle East", "Europe", "Asia-Pacific", "Africa"],
+      notes: "Economy held up to 24h, Business up to 72h. Available on flydubai-only flights (no codeshares) departing >50 hours out. Automatically cancels if unpaid.",
+      policyUrl: "https://www.flydubai.com/en/flying-with-us/ways-to-pay/hold-my-fare/",
+      manageUrl: "https://www.flydubai.com/en/manage/manage-booking"
+    },
+    {
+      id: "westjet",
+      name: "WestJet",
+      iata: "WS",
+      feature: "24-Hr Free Cancel + 72-Hr Price Lock",
+      strategies: ["free_refund_24h", "paid_hold"],
+      maxHours: 72,
+      durations: [24, 72],
+      costLabel: "$0 (24h refund) or ~$10/guest (72h)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 1,
+      regions: ["North America", "Europe", "Asia-Pacific", "Latin America"],
+      notes: "Free 24-hour full refund on direct bookings. Optional 72-hour hold (~$10/guest, non-refundable) available on WestJet-operated flights booked >30 days before departure.",
+      policyUrl: "https://www.westjet.com/en-ca/manage/change-cancel",
+      manageUrl: "https://www.westjet.com/en-ca/manage"
+    },
+    {
+      id: "lufthansa",
+      name: "Lufthansa",
+      iata: "LH",
+      feature: "Reservation with Price Guarantee (48 Hrs)",
+      strategies: ["paid_hold"],
+      maxHours: 48,
+      durations: [48],
+      costLabel: "From €7/pax (non-refundable)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 3,
+      regions: ["Europe", "North America", "Asia-Pacific", "Africa", "Middle East", "Latin America"],
+      notes: "Holds flights for 48 hours and sends an automatic reminder 12h before expiry. Auto-cancels if unpaid. Not valid with promo codes or miles.",
+      policyUrl: "https://www.lufthansa.com/ar/en/discover-lufthansa/flightreservation-priceguarantee",
+      manageUrl: "https://www.lufthansa.com/xx/en/my-bookings"
+    },
+    {
+      id: "swiss",
+      name: "SWISS",
+      iata: "LX",
+      feature: "Reservation with Price Guarantee (48 Hrs)",
+      strategies: ["paid_hold"],
+      maxHours: 48,
+      durations: [48],
+      costLabel: "From €7/pax (non-refundable)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 3,
+      regions: ["Europe", "North America", "Asia-Pacific", "Africa", "Middle East", "Latin America"],
+      notes: "Lufthansa Group 48-hour price guarantee. Note: if your itinerary mixes multiple airline codes, the surcharge applies per airline code. Auto-cancels after 48h.",
+      policyUrl: "https://www.swiss.com/ca/en/book-and-manage/swiss-choice/hold-the-booking",
+      manageUrl: "https://www.swiss.com/xx/en/book-and-manage/manage-booking"
+    },
+    {
+      id: "austrian",
+      name: "Austrian Airlines",
+      iata: "OS",
+      feature: "Reservation with Price Guarantee (48 Hrs)",
+      strategies: ["paid_hold"],
+      maxHours: 48,
+      durations: [48],
+      costLabel: "From €7/pax (non-refundable)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 3,
+      regions: ["Europe", "North America", "Asia-Pacific", "Middle East"],
+      notes: "Holds fare for 48 hours with email reminder 12h before expiry. Automatically lapses if not paid. Useful for Austria/Central Europe Schengen applications.",
+      policyUrl: "https://www.austrian.com/xx/en/reservation-priceguarantee",
+      manageUrl: "https://www.austrian.com/xx/en/my-bookings"
+    },
+    {
+      id: "wizz-air",
+      name: "Wizz Air",
+      iata: "W6",
+      feature: "Fare Lock (48 Hrs)",
+      strategies: ["paid_hold"],
+      maxHours: 48,
+      durations: [48],
+      costLabel: "~$4–$9/pax/segment (non-refundable)",
+      feeRefundedIfTicketed: false,
+      minDaysBeforeDeparture: 7,
+      regions: ["Europe", "Middle East"],
+      notes: "Caution for visas: Wizz Air Fare Lock lets you hold a fare without passenger names, which some embassies reject. Only use if your embassy accepts unnamed fare locks or verify confirmation format first.",
+      policyUrl: "https://wizzair.com/en-gb/information-and-services/wizz-services/fare-lock",
+      manageUrl: "https://wizzair.com/en-gb"
+    },
+
+    // --- GLOBAL & REGIONAL FREE 24-HOUR CANCELLATION AIRLINES ---
+    {
+      id: "air-canada",
+      name: "Air Canada",
+      iata: "AC",
+      feature: "24-Hr Free Cancellation (All Fares)",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund within 24h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 1,
+      regions: ["North America", "Europe", "Asia-Pacific", "Latin America", "Oceania"],
+      notes: "Applies globally to all fare types booked directly (no 7-day advance minimum! Same-day travel must cancel ≥2h before departure). Cancel online in 'Trips'.",
+      policyUrl: "https://www.aircanada.com/ca/en/aco/home/fly/customer-support/cancellation-refund.html",
+      manageUrl: "https://www.aircanada.com/ca/en/aco/home/book/manage-bookings.html"
+    },
+    {
+      id: "finnair",
+      name: "Finnair",
+      iata: "AY",
+      feature: "24-Hr Free Cancellation",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund within 24h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 7,
+      regions: ["Europe", "Asia-Pacific", "North America"],
+      notes: "Full refund on direct finnair.com/app bookings ≥7 days before departure (no 7-day limit for departures from South Korea). Do not modify the booking before cancelling.",
+      policyUrl: "https://www.finnair.com/en/frequently-asked-questions/customer-service/can-i-cancel-my-flight-within-24-hours-of-booking-and-get-a-full-refund--3946252",
+      manageUrl: "https://www.finnair.com/en/manage"
+    },
+    {
+      id: "sas",
+      name: "SAS Scandinavian Airlines",
+      iata: "SK",
+      feature: "24-Hr Money Back Guarantee",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund within 24h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 7,
+      regions: ["Europe", "North America", "Asia-Pacific"],
+      notes: "Full refund within 24 hours of purchase on eligible direct bookings (credit card refunds typically post in 3–5 banking days). Avoid changing the ticket first.",
+      policyUrl: "https://www.flysas.com/us-en/support-information/24-money-back-guarantee",
+      manageUrl: "https://www.flysas.com/en/managemybooking/"
+    },
+    {
+      id: "delta",
+      name: "Delta Air Lines",
+      iata: "DL",
+      feature: "Risk-Free 24-Hr Cancellation",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund until midnight next day)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 1,
+      regions: ["North America", "Europe", "Latin America", "Asia-Pacific", "Africa", "Oceania"],
+      notes: "Generous window: cancel by midnight the day AFTER purchase (or midnight of departure day, whichever comes first) for a full refund on direct delta.com bookings.",
+      policyUrl: "https://www.delta.com/us/en/change-cancel/cancel-flight",
+      manageUrl: "https://www.delta.com/my-trips/search"
+    },
+    {
+      id: "alaska-airlines",
+      name: "Alaska Airlines",
+      iata: "AS",
+      feature: "24-Hr Free Cancellation",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund within 24h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 1,
+      regions: ["North America", "Latin America"],
+      notes: "Full refund to original payment method within 24 hours of booking directly on alaskaair.com (flights departing within 24h follow standard fare rules).",
+      policyUrl: "https://www.alaskaair.com/content/travel-info/policies/24-hour-cancellation",
+      manageUrl: "https://www.alaskaair.com/booking/reservation-lookup"
+    },
+    {
+      id: "southwest",
+      name: "Southwest Airlines",
+      iata: "WN",
+      feature: "24-Hr Free Cancellation",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund within 24h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 1,
+      regions: ["North America", "Latin America"],
+      notes: "Cancel within 24 hours of booking and choose 'refund to original payment method' (instead of flight credit) on southwest.com.",
+      policyUrl: "https://support.southwest.com/helpcenter/s/article/cancellation-policy",
+      manageUrl: "https://www.southwest.com/air/manage-reservation/"
+    },
+    {
+      id: "jetblue",
+      name: "JetBlue",
+      iata: "B6",
+      feature: "24-Hr Free Cancellation",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund within 24h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 7,
+      regions: ["North America", "Europe", "Latin America"],
+      notes: "Full refund to original payment method within 24 hours when booked ≥7 days before departure directly on jetblue.com (including Blue Basic).",
+      policyUrl: "https://www.jetblue.com/help/cancellations",
+      manageUrl: "https://managetrips.jetblue.com/"
+    },
+    {
+      id: "frontier",
+      name: "Frontier Airlines",
+      iata: "F9",
+      feature: "24-Hr Free Cancellation",
+      strategies: ["free_refund_24h"],
+      maxHours: 24,
+      durations: [24],
+      costLabel: "$0 net (full refund within 24h)",
+      feeRefundedIfTicketed: true,
+      minDaysBeforeDeparture: 7,
+      regions: ["North America", "Latin America"],
+      notes: "Full refund within 24 hours only when booked ≥7 days (168h) before departure directly on flyfrontier.com.",
+      policyUrl: "https://www.flyfrontier.com/travel/travel-info/change-policy/",
+      manageUrl: "https://www.flyfrontier.com/manage-travel/"
+    }
+  ];
+
+  // =========================================================================
+  // STATE & DOM ELEMENTS
+  // =========================================================================
+  const el = {
+    search: document.getElementById("searchInput"),
+    region: document.getElementById("regionSelect"),
+    strategy: document.getElementById("strategySelect"),
+    duration: document.getElementById("durationSelect"),
+    departureDate: document.getElementById("departureDate"),
+    touchesUS: document.getElementById("touchesUS"),
+    resetBtn: document.getElementById("resetBtn"),
+    usDotBanner: document.getElementById("usDotBanner"),
+    dateWarningBanner: document.getElementById("dateWarningBanner"),
+    dateWarningText: document.getElementById("dateWarningText"),
+    resultCount: document.getElementById("resultCount"),
+    daysOutLabel: document.getElementById("daysOutLabel"),
+    cardsGrid: document.getElementById("cardsGrid"),
+    modal: document.getElementById("reminderModal"),
+    modalTitle: document.getElementById("modalTitle"),
+    modalSubtitle: document.getElementById("modalSubtitle"),
+    bookedAtInput: document.getElementById("bookedAtInput"),
+    holdHoursSelect: document.getElementById("holdHoursSelect"),
+    pnrInput: document.getElementById("pnrInput"),
+    closeModalBtn: document.getElementById("closeModalBtn"),
+    gcalLink: document.getElementById("gcalLink"),
+    downloadIcsBtn: document.getElementById("downloadIcsBtn")
+  };
+
+  let activeReminderAirline = null;
+
+  // Default departure date = 30 days from today so users immediately see realistic results
+  function setDefaultDate() {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    el.departureDate.value = d.toISOString().split("T")[0];
+  }
+
+  function getDaysUntilDeparture() {
+    if (!el.departureDate.value) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const dep = new Date(el.departureDate.value + "T00:00:00");
+    return Math.ceil((dep - today) / (1000 * 60 * 60 * 24));
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function formatDurationBadge(hours) {
+    if (hours >= 48) return `Up to ${Math.round(hours / 24)} days`;
+    return `${hours} hours`;
+  }
+
+  function render() {
+    const query = el.search.value.trim().toLowerCase();
+    const region = el.region.value;
+    const strategy = el.strategy.value;
+    const minHours = Number(el.duration.value);
+    const touchesUS = el.touchesUS.checked;
+    const daysOut = getDaysUntilDeparture();
+
+    // Contextual banners
+    el.usDotBanner.classList.toggle("banner-hidden", !touchesUS);
+
+    if (daysOut !== null && daysOut < 0) {
+      el.dateWarningText.innerHTML = "<strong>Past date selected:</strong> Choose a future departure date to check advance-purchase eligibility.";
+      el.dateWarningBanner.classList.remove("banner-hidden");
+    } else if (daysOut !== null && daysOut < 7) {
+      el.dateWarningText.innerHTML = `<strong>Close-in departure (${daysOut} day${daysOut === 1 ? "" : "s"} out):</strong> The U.S. DOT 24-hour rule and most airline fare holds require booking at least 7 days in advance. Dashed cards below may not qualify for your date.`;
+      el.dateWarningBanner.classList.remove("banner-hidden");
+    } else if (minHours >= 72) {
+      el.dateWarningText.innerHTML = "<strong>Multi-day embassy tip:</strong> Paid multi-day holds automatically expire without charging the full ticket, making them safer for slow visa verification than 24-hour refund tickets.";
+      el.dateWarningBanner.classList.remove("banner-hidden");
+    } else {
+      el.dateWarningBanner.classList.add("banner-hidden");
+    }
+
+    el.daysOutLabel.textContent =
+      daysOut !== null && daysOut >= 0 ? `Departure is ${daysOut} day${daysOut === 1 ? "" : "s"} away` : "";
+
+    // Filter airlines
+    const filtered = AIRLINES.filter((a) => {
+      if (region !== "ALL" && !a.regions.includes(region)) return false;
+
+      if (strategy !== "ALL") {
+        // If touchesUS and daysOut >= 7, every carrier effectively supports 24h DOT refund/hold
+        const qualifiesViaDOT = touchesUS && (daysOut === null || daysOut >= 7) && strategy === "free_refund_24h";
+        if (!a.strategies.includes(strategy) && !qualifiesViaDOT) return false;
+      }
+
+      if (minHours > 0 && a.maxHours < minHours) return false;
+
+      if (query) {
+        const hay = `${a.name} ${a.iata} ${a.feature} ${a.regions.join(" ")} ${a.notes}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    // Sort: eligible for departure date first, then free holds, then longest duration
+    filtered.sort((a, b) => {
+      const aElig = daysOut === null || daysOut >= a.minDaysBeforeDeparture ? 0 : 1;
+      const bElig = daysOut === null || daysOut >= b.minDaysBeforeDeparture ? 0 : 1;
+      if (aElig !== bElig) return aElig - bElig;
+      const aFree = a.strategies.includes("free_hold") ? 0 : 1;
+      const bFree = b.strategies.includes("free_hold") ? 0 : 1;
+      if (aFree !== bFree) return aFree - bFree;
+      return b.maxHours - a.maxHours;
+    });
+
+    el.resultCount.textContent = `Showing ${filtered.length} of ${AIRLINES.length} airlines`;
+
+    if (filtered.length === 0) {
+      el.cardsGrid.innerHTML = `
+        <div class="empty-state">
+          <strong>No airlines match those exact filters.</strong><br/>
+          Try lowering the minimum hold duration, switching regions, or clearing your search term.
+        </div>`;
+      return;
+    }
+
+    el.cardsGrid.innerHTML = filtered
+      .map((a) => {
+        const dateTooClose = daysOut !== null && daysOut >= 0 && daysOut < a.minDaysBeforeDeparture;
+        const tags = [];
+
+        if (a.strategies.includes("free_hold")) {
+          tags.push(`<span class="tag tag-green">$0 Upfront Hold</span>`);
+        }
+        if (a.strategies.includes("free_refund_24h")) {
+          tags.push(`<span class="tag tag-blue">24h Free Refund</span>`);
+        }
+        if (a.strategies.includes("paid_hold")) {
+          tags.push(`<span class="tag tag-amber">Paid Hold &bull; ${formatDurationBadge(a.maxHours)}</span>`);
+        }
+        if (touchesUS && !a.strategies.includes("free_refund_24h") && !a.strategies.includes("free_hold")) {
+          tags.push(`<span class="tag tag-blue">U.S. DOT 24h Eligible</span>`);
+        }
+        if (dateTooClose) {
+          tags.push(`<span class="tag tag-red">Needs ${a.minDaysBeforeDeparture}+ Days Advance</span>`);
+        }
+
+        return `
+          <article class="card ${dateTooClose ? "ineligible" : ""}">
+            <div>
+              <div class="card-header">
+                <div>
+                  <div class="airline-name">${escapeHtml(a.name)}</div>
+                  <div class="feature-sub">${escapeHtml(a.feature)}</div>
+                </div>
+                <span class="iata-chip">${escapeHtml(a.iata)}</span>
+              </div>
+
+              <div class="tags" style="margin: 0.7rem 0;">${tags.join("")}</div>
+
+              <ul class="meta-list">
+                <li><span class="meta-label">Cost:</span><span class="meta-value">${escapeHtml(a.costLabel)}</span></li>
+                <li><span class="meta-label">Advance:</span><span class="meta-value">Book &ge; ${a.minDaysBeforeDeparture} day${a.minDaysBeforeDeparture === 1 ? "" : "s"} before flight</span></li>
+                <li><span class="meta-label">Regions:</span><span class="meta-value">${escapeHtml(a.regions.join(", "))}</span></li>
+              </ul>
+
+              <div class="gotcha" style="margin-top: 0.75rem;">${escapeHtml(a.notes)}</div>
+            </div>
+
+            <div class="card-actions">
+              <button type="button" class="btn btn-primary" data-remind="${escapeHtml(a.id)}">
+                &#9200; Set Safety Reminder
+              </button>
+              <a class="btn btn-outline" href="${escapeHtml(a.policyUrl)}" target="_blank" rel="noopener noreferrer">
+                Official Policy &nearr;
+              </a>
+              <a class="btn btn-soft" href="${escapeHtml(a.manageUrl)}" target="_blank" rel="noopener noreferrer">
+                Verify PNR &nearr;
+              </a>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  // =========================================================================
+  // CANCELLATION REMINDER MODAL (.ics + Google Calendar)
+  // =========================================================================
+  function toLocalDatetimeInputValue(date) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function toICSDate(date) {
+    return date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+  }
+
+  function openReminderModal(airlineId) {
+    const airline = AIRLINES.find((a) => a.id === airlineId);
+    if (!airline) return;
+    activeReminderAirline = airline;
+
+    el.modalTitle.textContent = `Safety Reminder — ${airline.name}`;
+    el.modalSubtitle.textContent =
+      "We'll schedule an alarm 4 hours BEFORE your hold expires or 24-hour free cancellation window closes.";
+    el.bookedAtInput.value = toLocalDatetimeInputValue(new Date());
+    el.pnrInput.value = "";
+
+    const durations = [...new Set([...airline.durations, ...(el.touchesUS.checked ? [24] : [])])].sort((a, b) => a - b);
+    el.holdHoursSelect.innerHTML = durations
+      .map((h) => {
+        const label = h >= 48 ? `${h / 24} days (${h} hours) — alert at ${h - 4}h` : `${h} hours — alert at ${Math.max(1, h - 4)}h`;
+        return `<option value="${h}">${label}</option>`;
+      })
+      .join("");
+
+    updateGoogleCalLink();
+    el.modal.classList.add("open");
+  }
+
+  function buildEventData() {
+    const bookedAt = el.bookedAtInput.value ? new Date(el.bookedAtInput.value) : new Date();
+    const holdHours = Number(el.holdHoursSelect.value) || 24;
+    const bufferHours = Math.min(4, holdHours - 1);
+
+    const deadline = new Date(bookedAt.getTime() + holdHours * 3600 * 1000);
+    const alertStart = new Date(deadline.getTime() - bufferHours * 3600 * 1000);
+    const alertEnd = new Date(alertStart.getTime() + 30 * 60 * 1000);
+
+    const pnr = el.pnrInput.value.trim().toUpperCase();
+    const title = `ACTION: Cancel or Pay ${activeReminderAirline.name} Hold${pnr ? ` (${pnr})` : ""}`;
+    const desc = [
+      `Airline: ${activeReminderAirline.name} (${activeReminderAirline.feature})`,
+      pnr ? `PNR / Reference: ${pnr}` : null,
+      `Hard Deadline: ${deadline.toLocaleString()}`,
+      `Manage / Cancel Booking: ${activeReminderAirline.manageUrl}`,
+      `Policy Page: ${activeReminderAirline.policyUrl}`,
+      `Reminder generated locally via VisaFlight Finder.`
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return { alertStart, alertEnd, title, desc };
+  }
+
+  function updateGoogleCalLink() {
+    if (!activeReminderAirline) return;
+    const { alertStart, alertEnd, title, desc } = buildEventData();
+    const params = new URLSearchParams({
+      action: "TEMPLATE",
+      text: title,
+      dates: `${toICSDate(alertStart)}/${toICSDate(alertEnd)}`,
+      details: desc
+    });
+    el.gcalLink.href = `https://calendar.google.com/calendar/render?${params.toString()}`;
+  }
+
+  function downloadICS() {
+    if (!activeReminderAirline) return;
+    const { alertStart, alertEnd, title, desc } = buildEventData();
+    const escapedDesc = desc.replace(/\n/g, "\\n");
+    const uid = `${Date.now()}-${activeReminderAirline.id}@visaflightfinder`;
+
+    const ics = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//VisaFlightFinder//Static Web App//EN",
+      "BEGIN:VEVENT",
+      `UID:${uid}`,
+      `DTSTAMP:${toICSDate(new Date())}`,
+      `DTSTART:${toICSDate(alertStart)}`,
+      `DTEND:${toICSDate(alertEnd)}`,
+      `SUMMARY:${title}`,
+      `DESCRIPTION:${escapedDesc}`,
+      "BEGIN:VALARM",
+      "TRIGGER:-PT30M",
+      "ACTION:DISPLAY",
+      `DESCRIPTION:${title}`,
+      "END:VALARM",
+      "END:VEVENT",
+      "END:VCALENDAR"
+    ].join("\r\n");
+
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeReminderAirline.id}-visa-flight-reminder.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // =========================================================================
+  // EVENTS
+  // =========================================================================
+  [el.search, el.region, el.strategy, el.duration, el.departureDate, el.touchesUS].forEach((node) => {
+    node.addEventListener("input", render);
+    node.addEventListener("change", render);
+  });
+
+  el.resetBtn.addEventListener("click", () => {
+    el.search.value = "";
+    el.region.value = "ALL";
+    el.strategy.value = "ALL";
+    el.duration.value = "0";
+    el.touchesUS.checked = false;
+    setDefaultDate();
+    render();
+  });
+
+  el.cardsGrid.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remind]");
+    if (btn) openReminderModal(btn.getAttribute("data-remind"));
+  });
+
+  [el.bookedAtInput, el.holdHoursSelect, el.pnrInput].forEach((node) => {
+    node.addEventListener("input", updateGoogleCalLink);
+    node.addEventListener("change", updateGoogleCalLink);
+  });
+
+  el.downloadIcsBtn.addEventListener("click", downloadICS);
+  el.closeModalBtn.addEventListener("click", () => el.modal.classList.remove("open"));
+  el.modal.addEventListener("click", (e) => {
+    if (e.target === el.modal) el.modal.classList.remove("open");
+  });
+
+  // Init
+  setDefaultDate();
+  render();
+</script>
+</body>
+</html>
