@@ -1,0 +1,7 @@
+/target
+/packages/web/node_modules
+/packages/web/dist
+*.log
+.DS_Store
+__pycache__/
+.venv/
