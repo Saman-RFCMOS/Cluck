@@ -1,0 +1,19 @@
+[package]
+name = "em-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+stackup-ihp = { path = "../stackup-ihp" }
+gds-io = { path = "../gds-io" }
+peec-mesher = { path = "../peec-mesher" }
+em-solver = { path = "../em-solver" }
+js-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
