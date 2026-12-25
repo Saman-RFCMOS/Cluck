@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "em-cli"
+version = "0.1.0"
+dependencies = [
+ "em-solver",
+ "gds-io",
+ "peec-mesher",
+ "stackup-ihp",
+]
+
+[[package]]
 name = "em-solver"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,16 @@
+[package]
+name = "em-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "em-cli"
+path = "src/main.rs"
+
+[dependencies]
+stackup-ihp = { path = "../stackup-ihp" }
+gds-io = { path = "../gds-io" }
+peec-mesher = { path = "../peec-mesher" }
+em-solver = { path = "../em-solver" }

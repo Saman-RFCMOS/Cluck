@@ -5,6 +5,7 @@ members = [
     "crates/gds-io",
     "crates/peec-mesher",
     "crates/em-solver",
+    "crates/em-cli",
 ]
 
 [workspace.package]
