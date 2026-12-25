@@ -441,6 +441,7 @@ code, .mono, table, .kpi-value, .hover-readout {
   height: 360px;
   user-select: none;
   touch-action: none;
+  overscroll-behavior: contain;
   cursor: grab;
 }
 

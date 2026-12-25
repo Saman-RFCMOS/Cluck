@@ -91,6 +91,23 @@ export function MeshViewer3D({ geometry, stats }: Props) {
     return () => ro.disconnect();
   }, []);
 
+  // Attach native non-passive wheel listener so preventDefault() blocks page scroll.
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      // Normalize deltaMode (0 = pixels, 1 = lines, 2 = pages)
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
+      const dy = Math.max(-180, Math.min(180, e.deltaY * scale));
+      const factor = Math.exp(-dy * 0.00105);
+      setZoom((v) => Math.max(0.35, Math.min(5.0, v * factor)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
   const sceneMeta = useMemo(() => {
     if (!stats || !geometry) {
       return { cx: 0, cy: 0, cz: 0, span: 100, zMid: 0 };
@@ -461,11 +478,6 @@ export function MeshViewer3D({ geometry, stats }: Props) {
         }}
         onPointerUp={() => {
           dragRef.current.active = false;
-        }}
-        onWheel={(e) => {
-          e.preventDefault();
-          const factor = e.deltaY > 0 ? 0.9 : 1.11;
-          setZoom((v) => Math.max(0.35, Math.min(5.0, v * factor)));
         }}
       >
         <canvas ref={canvasRef} className="viewer-canvas" />
