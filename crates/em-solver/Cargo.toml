@@ -1,0 +1,13 @@
+[package]
+name = "em-solver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+stackup-ihp = { path = "../stackup-ihp" }
+gds-io = { path = "../gds-io" }
+peec-mesher = { path = "../peec-mesher" }
+serde.workspace = true
+thiserror.workspace = true

@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "em-solver"
+version = "0.1.0"
+dependencies = [
+ "gds-io",
+ "peec-mesher",
+ "serde",
+ "stackup-ihp",
+ "thiserror",
+]
+
+[[package]]
 name = "gds-io"
 version = "0.1.0"
 dependencies = [

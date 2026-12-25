@@ -4,6 +4,7 @@ members = [
     "crates/stackup-ihp",
     "crates/gds-io",
     "crates/peec-mesher",
+    "crates/em-solver",
 ]
 
 [workspace.package]
