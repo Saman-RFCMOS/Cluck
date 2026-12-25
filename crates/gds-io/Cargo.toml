@@ -1,0 +1,11 @@
+[package]
+name = "gds-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+stackup-ihp = { path = "../stackup-ihp" }
+serde.workspace = true
+thiserror.workspace = true
