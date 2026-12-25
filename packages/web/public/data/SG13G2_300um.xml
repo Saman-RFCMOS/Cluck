@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Stackup name="IHP_SG13G2_300um" total_thickness_um="300.0" air_thickness_um="300.0" conformal_tm2="true">
+  <Dielectrics>
+    <Dielectric name="Substrate"           z_min_um="-283.87" z_max_um="-3.75" eps_r="11.9" sigma="2.0" />
+    <Dielectric name="EPI"                 z_min_um="-3.75"   z_max_um="0.00"  eps_r="11.9" sigma="5.0" />
+    <Dielectric name="SiO2_BEOL"           z_min_um="0.00"    z_max_um="14.23" eps_r="4.1"  sigma="0.0" />
+    <Dielectric name="Passivation_Oxide"   z_min_um="14.23"   z_max_um="15.73" eps_r="4.1"  sigma="0.0" />
+    <Dielectric name="Passivation_Nitride" z_min_um="15.73"   z_max_um="16.13" eps_r="7.0"  sigma="0.0" />
+  </Dielectrics>
+  <Layers>
+    <Layer name="BACKSIDEGND" gds_layer="251" gds_datatype="0" z_min_um="-283.87" z_max_um="-283.87" role="pec_sheet" />
+    <Layer name="SUBGND"      gds_layer="250" gds_datatype="0" z_min_um="0.00"    z_max_um="0.00"    role="pec_sheet" />
+    <Layer name="Metal1"      gds_layer="8"   gds_datatype="0" z_min_um="1.04"    z_max_um="1.46"    role="conductor" sigma0="2.164502e7" tc1="3.5e-3" />
+    <Layer name="Via1"        gds_layer="19"  gds_datatype="0" z_min_um="1.46"    z_max_um="2.00"    role="via"       sigma0="1.66e6"     tc1="3.2e-3" />
+    <Layer name="Metal2"      gds_layer="10"  gds_datatype="0" z_min_um="2.00"    z_max_um="2.49"    role="conductor" sigma0="2.319109e7" tc1="3.5e-3" />
+    <Layer name="Via2"        gds_layer="29"  gds_datatype="0" z_min_um="2.49"    z_max_um="3.03"    role="via"       sigma0="1.66e6"     tc1="3.2e-3" />
+    <Layer name="Metal3"      gds_layer="30"  gds_datatype="0" z_min_um="3.03"    z_max_um="3.52"    role="conductor" sigma0="2.319109e7" tc1="3.5e-3" />
+    <Layer name="Via3"        gds_layer="49"  gds_datatype="0" z_min_um="3.52"    z_max_um="4.06"    role="via"       sigma0="1.66e6"     tc1="3.2e-3" />
+    <Layer name="Metal4"      gds_layer="50"  gds_datatype="0" z_min_um="4.06"    z_max_um="4.55"    role="conductor" sigma0="2.319109e7" tc1="3.5e-3" />
+    <Layer name="Via4"        gds_layer="66"  gds_datatype="0" z_min_um="4.55"    z_max_um="5.09"    role="via"       sigma0="1.66e6"     tc1="3.2e-3" />
+    <Layer name="Metal5"      gds_layer="67"  gds_datatype="0" z_min_um="5.09"    z_max_um="5.58"    role="conductor" sigma0="2.319109e7" tc1="3.5e-3" />
+    <Layer name="MIM"         gds_layer="36"  gds_datatype="0" z_min_um="5.60"    z_max_um="5.75"    role="conductor" sigma0="1.0e6"      tc1="3.2e-3" />
+    <Layer name="TopVia1"     gds_layer="125" gds_datatype="0" z_min_um="5.58"    z_max_um="6.43"    role="via"       sigma0="2.19e6"     tc1="3.2e-3" />
+    <Layer name="Vmim"        gds_layer="129" gds_datatype="0" z_min_um="5.75"    z_max_um="6.43"    role="via"       sigma0="2.19e6"     tc1="3.2e-3" />
+    <Layer name="TopMetal1"   gds_layer="126" gds_datatype="0" z_min_um="6.43"    z_max_um="8.43"    role="conductor" sigma0="2.777778e7" tc1="3.5e-3" />
+    <Layer name="TopVia2"     gds_layer="133" gds_datatype="0" z_min_um="8.43"    z_max_um="11.23"   role="via"       sigma0="3.14e6"     tc1="3.2e-3" />
+    <Layer name="TopMetal2"   gds_layer="134" gds_datatype="0" z_min_um="11.23"   z_max_um="14.23"   role="conductor" sigma0="3.030303e7" tc1="3.5e-3" />
+  </Layers>
+</Stackup>
