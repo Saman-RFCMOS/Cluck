@@ -1,0 +1,12 @@
+[package]
+name = "peec-mesher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+stackup-ihp = { path = "../stackup-ihp" }
+gds-io = { path = "../gds-io" }
+serde.workspace = true
+thiserror.workspace = true
