@@ -222,9 +222,10 @@ pub fn build_ind2t_gds() -> Vec<u8> {
             (105_000, 80_000),
             (105_000, -80_000),
             (80_000, -105_000),
-            (20_000, -105_000),
-            // Step inward cleanly to inner turn (R = 89 um, 19 um chamfer, 6 um gap)
-            (20_000, -89_000),
+            (18_000, -105_000),
+            // Centered 45-deg transition at x = +10 um (midpoint of feed legs at x = -20 and +40)
+            // into inner turn (R = 89 um, 19 um chamfer, 6 um gap)
+            (2_000, -89_000),
             (-70_000, -89_000),
             (-89_000, -70_000),
             (-89_000, 70_000),

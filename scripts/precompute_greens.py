@@ -43,7 +43,7 @@ import numpy as np
 from numpy.polynomial.legendre import leggauss
 from scipy import sparse
 from scipy.sparse.linalg import spsolve
-from scipy.special import j0, jn_zeros
+from scipy.special import j0, jn_zeros, jv
 
 EPS0 = 8.854_187_812_8e-12
 MU0 = 4.0 * math.pi * 1e-7
@@ -717,6 +717,297 @@ def run_analytical_verification(stackup: StackupData, bottom_is_pec: bool) -> No
     print("  ALL ANALYTICAL VERIFICATION GATES PASSED.\n")
 
 
+
+# --- Milestone B: Verified Formulation C + Quadrant-I contour + safe Wynn-epsilon ---
+_MB_J0_ZEROS = jn_zeros(0, 56)
+_MB_GL12_X, _MB_GL12_W = np.polynomial.legendre.leggauss(12)
+_MB_GL16_X, _MB_GL16_W = np.polynomial.legendre.leggauss(16)
+
+
+def _proper_gamma_q1(k_rho: np.ndarray, k_sq: complex) -> np.ndarray:
+    g = np.sqrt(k_rho.astype(np.complex128) ** 2 - k_sq)
+    flip = (g.real < 0.0) | ((np.abs(g.real) < 1e-14) & (g.imag < 0.0))
+    return np.where(flip, -g, g)
+
+
+def _wynn_safe_vec(s_vals: np.ndarray) -> np.ndarray:
+    n_t, n_p = s_vals.shape
+    if n_t < 3:
+        return s_vals[-1]
+    out = s_vals[-1].copy()
+    for p in range(n_p):
+        col = s_vals[:, p]
+        scale = max(float(np.max(np.abs(col))), 1e-30)
+        e_prev = np.zeros(n_t, dtype=np.complex128)
+        e_curr = col
+        best = col[-1]
+        k = 1
+        while len(e_curr) >= 2:
+            diff = e_curr[1:] - e_curr[:-1]
+            if np.any(np.abs(diff) <= 1e-13 * scale):
+                break
+            e_next = e_prev[1:] + 1.0 / diff
+            if not np.all(np.isfinite(e_next)):
+                break
+            if k % 2 == 0:
+                cand = e_next[-1]
+                if abs(cand) <= 10.0 * scale + 1e-12:
+                    best = cand
+            e_prev = e_curr[:-1]
+            e_curr = e_next
+            k += 1
+        out[p] = best
+    return out
+
+
+def eval_all_pairs_formc(
+    slabs: Sequence[DielectricSlab],
+    z_m: Sequence[float],
+    pairs: Sequence[tuple[int, int]],
+    kc: np.ndarray,
+    freq_hz: float,
+    bottom_is_pec: bool = True,
+    eps_ref: float = EPS_REF,
+    top_eps_r: float = 1.0,
+    bot_eps_r: float = 1.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pair-batched Michalski-Zheng Formulation C spectral scattered (G_V, G_A)."""
+    n = len(slabs)
+    k = np.asarray(kc, dtype=np.complex128)
+    nk = k.shape[0]
+    k0_sq = (2.0 * math.pi * freq_hz / C0) ** 2
+    eps_list = [s.complex_eps_r(freq_hz) for s in slabs]
+    gammas = [_proper_gamma_q1(k, k0_sq * e) for e in eps_list]
+    g_top = _proper_gamma_q1(k, k0_sq * complex(top_eps_r, 0.0))
+    g_bot = _proper_gamma_q1(k, k0_sq * complex(bot_eps_r, 0.0))
+    g_ref = _proper_gamma_q1(k, k0_sq * eps_ref)
+    p_sq = [np.exp(-2.0 * g * s.thickness) for g, s in zip(gammas, slabs)]
+    p_one = [np.exp(-g * s.thickness) for g, s in zip(gammas, slabs)]
+
+    def build_r(mode: str):
+        if mode == "tm":
+            def rl(e1, e2, g1, g2):
+                den = e1 * g2 + e2 * g1
+                return (e1 * g2 - e2 * g1) / np.where(np.abs(den) < 1e-30, 1e-30, den)
+        else:
+            def rl(_e1, _e2, g1, g2):
+                den = g1 + g2
+                return (g1 - g2) / np.where(np.abs(den) < 1e-30, 1e-30, den)
+        rp = [None] * n
+        rp[n - 1] = rl(eps_list[n - 1], complex(top_eps_r, 0.0), gammas[n - 1], g_top)
+        for i in range(n - 2, -1, -1):
+            r_l = rl(eps_list[i], eps_list[i + 1], gammas[i], gammas[i + 1])
+            tmp = rp[i + 1] * p_sq[i + 1]
+            rp[i] = (r_l + tmp) / (1.0 + r_l * tmp)
+        rm = [None] * n
+        rm[0] = np.full(nk, -1.0 + 0.0j) if bottom_is_pec else rl(eps_list[0], complex(bot_eps_r, 0.0), gammas[0], g_bot)
+        for i in range(1, n):
+            r_l = rl(eps_list[i], eps_list[i - 1], gammas[i], gammas[i - 1])
+            tmp = rm[i - 1] * p_sq[i - 1]
+            rm[i] = (r_l + tmp) / (1.0 + r_l * tmp)
+        return rp, rm
+
+    rp_e, rm_e = build_r("tm")
+    rp_h, rm_h = build_r("te")
+    dres_e = [1.0 / (1.0 - rp_e[i] * rm_e[i] * p_sq[i]) for i in range(n)]
+    dres_h = [1.0 / (1.0 - rp_h[i] * rm_h[i] * p_sq[i]) for i in range(n)]
+    z_idx = [find_layer_idx(slabs, z) for z in z_m]
+
+    def f_pair(rp, rm, dres, za, zb, sa, sb):
+        if sa == sb:
+            zs, gs, ds = slabs[sa], gammas[sa], slabs[sa].thickness
+            dz = abs(zb - za)
+            return dres[sa] * (
+                np.exp(-gs * dz)
+                + rp[sa] * np.exp(-gs * (2.0 * zs.z_max_m - zb - za))
+                + rm[sa] * np.exp(-gs * (zb + za - 2.0 * zs.z_min_m))
+                + rp[sa] * rm[sa] * np.exp(-gs * (2.0 * ds - dz))
+            )
+        zs, gs, ds = slabs[sa], gammas[sa], slabs[sa].thickness
+        fc = dres[sa] * (1.0 + rp[sa]) * (
+            np.exp(-gs * (zs.z_max_m - za)) + rm[sa] * np.exp(-gs * (ds + za - zs.z_min_m))
+        )
+        for i in range(sa + 1, sb):
+            fc = fc * ((1.0 + rp[i]) * p_one[i]) / (1.0 + rp[i] * p_sq[i])
+        zm, gm, dm = slabs[sb], gammas[sb], slabs[sb].thickness
+        return (fc / (1.0 + rp[sb] * p_sq[sb])) * (
+            np.exp(-gm * (zb - zm.z_min_m)) + rp[sb] * np.exp(-gm * (2.0 * dm - (zb - zm.z_min_m)))
+        )
+
+    gv_out = np.empty((len(pairs), nk), dtype=np.complex128)
+    ga_out = np.empty((len(pairs), nk), dtype=np.complex128)
+    k_eps = max(1e-3 * math.sqrt(k0_sq), 1e-6)
+    small = np.abs(k) < k_eps
+    inv_k2 = np.where(small, 0.0, 1.0 / (k * k))
+    for pi, (ia, ib) in enumerate(pairs):
+        za, zb = z_m[ia], z_m[ib]
+        if za <= zb:
+            sa, sb = z_idx[ia], z_idx[ib]
+        else:
+            za, zb = zb, za
+            sa, sb = z_idx[ib], z_idx[ia]
+        fe = f_pair(rp_e, rm_e, dres_e, za, zb, sa, sb)
+        fh = f_pair(rp_h, rm_h, dres_h, za, zb, sa, sb)
+        gs, es = gammas[sa], eps_list[sa]
+        hom = np.exp(-g_ref * abs(zb - za)) / g_ref
+        ga_out[pi] = fh / gs - hom
+        ratio = (fh - fe) * inv_k2
+        if np.any(small):
+            ks = np.array([k_eps * (1.0 + 0.3j)])
+            gv0, _ = eval_all_pairs_formc(slabs, [za, zb], [(0, 1)], ks, freq_hz, bottom_is_pec, eps_ref, top_eps_r, bot_eps_r)
+            gv_tmp = fe / (es * gs) + (k0_sq / gs) * ratio - hom / eps_ref
+            gv_out[pi] = np.where(small, gv0[0, 0], gv_tmp)
+        else:
+            gv_out[pi] = fe / (es * gs) + (k0_sq / gs) * ratio - hom / eps_ref
+    return gv_out, ga_out
+
+
+def solve_freq_formc_batched(
+    slabs: Sequence[DielectricSlab],
+    z_m: Sequence[float],
+    pairs: Sequence[tuple[int, int]],
+    rho_m: np.ndarray,
+    freq_hz: float,
+    bottom_is_pec: bool = True,
+    eps_ref: float = EPS_REF,
+    top_eps_r: float = 1.0,
+    bot_eps_r: float = 1.0,
+    h_frac: float = 0.15,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sommerfeld integral over Q1 deformed contour + safe-Wynn real-axis tail."""
+    n_p = len(pairs)
+    n_r = len(rho_m)
+    if freq_hz <= 0.0:
+        gv = np.zeros((n_p, n_r), dtype=np.complex128)
+        ga = np.zeros((n_p, n_r), dtype=np.complex128)
+        for pi, (ia, ib) in enumerate(pairs):
+            gv[pi] = sommerfeld_integrate(slabs, z_m[ia], z_m[ib], rho_m, 0.0, "gv", bottom_is_pec, eps_ref, top_eps_r, bot_eps_r)
+            ga[pi] = sommerfeld_integrate(slabs, z_m[ia], z_m[ib], rho_m, 0.0, "ga", bottom_is_pec, eps_ref, top_eps_r, bot_eps_r)
+        return gv, ga
+
+    eps_max = max([s.eps_r for s in slabs] + [eps_ref, top_eps_r, bot_eps_r])
+    k0 = 2.0 * math.pi * freq_hz / C0
+    k_c = max(1.30 * k0 * math.sqrt(eps_max), 200.0)
+    h = min(h_frac * k0, 1800.0)
+    if h < 1.0:
+        h = 0.0
+    n_panels = max(16, min(32, int(math.ceil(k_c * float(np.max(rho_m)) / 2.5))))
+    t_edges = np.linspace(0.0, math.pi, n_panels + 1)
+    gv_base = np.zeros((n_p, n_r), dtype=np.complex128)
+    ga_base = np.zeros((n_p, n_r), dtype=np.complex128)
+    for ea, eb in zip(t_edges[:-1], t_edges[1:]):
+        t = 0.5 * (eb - ea) * _MB_GL16_X + 0.5 * (ea + eb)
+        wt = 0.5 * (eb - ea) * _MB_GL16_W
+        kc = 0.5 * k_c * (1.0 - np.cos(t)) + 1j * h * np.sin(t)
+        dk = 0.5 * k_c * np.sin(t) + 1j * h * np.cos(t)
+        gvk, gak = eval_all_pairs_formc(slabs, z_m, pairs, kc, freq_hz, bottom_is_pec, eps_ref, top_eps_r, bot_eps_r)
+        jmat = jv(0, kc[:, None] * rho_m[None, :])
+        fac = (kc * dk * wt)[:, None] * jmat
+        gv_base += gvk @ fac
+        ga_base += gak @ fac
+
+    gv_out = gv_base.copy()
+    ga_out = ga_base.copy()
+    for ri, rho in enumerate(rho_m):
+        k_breaks = [k_c]
+        for z0 in _MB_J0_ZEROS:
+            kz = z0 / rho
+            if kz > k_breaks[-1] * 1.0001:
+                k_breaks.append(kz)
+            if len(k_breaks) >= 48:
+                break
+        first_break = k_breaks[1] if len(k_breaks) > 1 else (k_c + 2.4048 / rho)
+        if first_break > k_c * 10.0:
+            edges = np.geomspace(k_c, min(first_break, 6.0e7), 10)
+            for a, b in zip(edges[:-1], edges[1:]):
+                kn = 0.5 * (b - a) * _MB_GL16_X + 0.5 * (a + b)
+                kw = 0.5 * (b - a) * _MB_GL16_W
+                gvk, gak = eval_all_pairs_formc(slabs, z_m, pairs, kn, freq_hz, bottom_is_pec, eps_ref, top_eps_r, bot_eps_r)
+                wvec = kn * j0(kn * rho) * kw
+                gv_out[:, ri] += gvk @ wvec
+                ga_out[:, ri] += gak @ wvec
+            k_start = 1
+        else:
+            k_start = 0
+
+        gv_terms = []
+        ga_terms = []
+        for idx in range(k_start, len(k_breaks) - 1):
+            a, b = k_breaks[idx], k_breaks[idx + 1]
+            kn = 0.5 * (b - a) * _MB_GL12_X + 0.5 * (a + b)
+            kw = 0.5 * (b - a) * _MB_GL12_W
+            gvk, gak = eval_all_pairs_formc(slabs, z_m, pairs, kn, freq_hz, bottom_is_pec, eps_ref, top_eps_r, bot_eps_r)
+            wvec = kn * j0(kn * rho) * kw
+            gv_terms.append(gvk @ wvec)
+            ga_terms.append(gak @ wvec)
+        if gv_terms:
+            gv_ps = np.cumsum(np.array(gv_terms, dtype=np.complex128), axis=0)
+            ga_ps = np.cumsum(np.array(ga_terms, dtype=np.complex128), axis=0)
+            gv_out[:, ri] += _wynn_safe_vec(gv_ps) if len(gv_terms) >= 6 else gv_ps[-1]
+            ga_out[:, ri] += _wynn_safe_vec(ga_ps) if len(ga_terms) >= 6 else ga_ps[-1]
+    return gv_out, ga_out
+
+
+def verify_formc_gates(stackup: StackupData) -> None:
+    rho_chk = np.array([1e-6, 10e-6, 50e-6, 200e-6, 1000e-6, 2000e-6])
+    za, zb = 2e-6, 8e-6
+    r_img = np.sqrt(rho_chk**2 + (za + zb) ** 2)
+    hom = [DielectricSlab("OX", -200e-6, 50e-6, EPS_REF, 0.0)]
+    pec = [DielectricSlab("OX", 0.0, 200e-6, EPS_REF, 0.0)]
+    for f in (10e9, 65e9, 110e9):
+        gv_h, ga_h = solve_freq_formc_batched(hom, [5e-6, 12e-6], [(0, 1)], rho_chk, f, False, EPS_REF, EPS_REF, EPS_REF)
+        assert max(np.max(np.abs(gv_h)), np.max(np.abs(ga_h))) < 1e-6
+        gv_p, ga_p = solve_freq_formc_batched(pec, [za, zb], [(0, 1)], rho_chk, f, True, EPS_REF, EPS_REF, EPS_REF)
+        k_ox = (2.0 * math.pi * f / C0) * math.sqrt(EPS_REF)
+        exp_gv = -np.exp(-1j * k_ox * r_img) / (EPS_REF * r_img)
+        exp_ga = -np.exp(-1j * k_ox * r_img) / r_img
+        ev = float(np.max(np.abs(gv_p[0] - exp_gv) / np.abs(exp_gv)))
+        ea = float(np.max(np.abs(ga_p[0] - exp_ga) / np.abs(exp_ga)))
+        print(f"  [PEC {f/1e9:5.0f} GHz] GV_err={ev:.2e}, GA_err={ea:.2e}")
+        assert ev < 5e-5 and ea < 5e-5
+    ztm2 = 12.73e-6
+    for f in (65e9, 110e9):
+        gv08, ga08 = solve_freq_formc_batched(stackup.slabs, [ztm2], [(0, 0)], np.array([10e-6, 200e-6, 1500e-6]), f, True, h_frac=0.08)
+        gv25, ga25 = solve_freq_formc_batched(stackup.slabs, [ztm2], [(0, 0)], np.array([10e-6, 200e-6, 1500e-6]), f, True, h_frac=0.25)
+        dv = float(np.max(np.abs(gv08 - gv25) / np.abs(gv25)))
+        da = float(np.max(np.abs(ga08 - ga25) / np.abs(ga25)))
+        print(f"  [ContourInv {f/1e9:5.0f} GHz] dGV={dv:.2e}, dGA={da:.2e}")
+        assert dv < 1e-3 and da < 1e-3
+    print("  FORMULATION C VERIFICATION GATES PASSED.")
+
+
+def check_lut_ga_psd(z_planes_um: np.ndarray, rho_grid_um: np.ndarray, freq_grid_hz: np.ndarray, ga_scat: np.ndarray) -> None:
+    pairs = [(i, j) for i in range(len(z_planes_um)) for j in range(i, len(z_planes_um))]
+    tm2_idx = int(np.argmin(np.abs(z_planes_um - 12.73)))
+    tm2_pair = pairs.index((tm2_idx, tm2_idx))
+    xs_um = np.linspace(0.0, 2000.0, 11)
+    for fi in (16, 22, len(freq_grid_hz) - 1):
+        if fi >= len(freq_grid_hz):
+            continue
+        f_hz = float(freq_grid_hz[fi])
+        if f_hz <= 0.0:
+            continue
+        k_ox = (2.0 * math.pi * f_hz / C0) * math.sqrt(EPS_REF)
+        mat = np.zeros((len(xs_um), len(xs_um)))
+        for i in range(len(xs_um)):
+            for j in range(len(xs_um)):
+                d_um = abs(xs_um[i] - xs_um[j])
+                if d_um < 1e-9:
+                    mat[i, j] = -(-k_ox + float(np.interp(0.1, rho_grid_um, ga_scat[tm2_pair, fi].imag)))
+                else:
+                    d_m = d_um * 1e-6
+                    mat[i, j] = -((-math.sin(k_ox * d_m) / d_m) + float(np.interp(d_um, rho_grid_um, ga_scat[tm2_pair, fi].imag)))
+        min_eig = float(np.min(np.linalg.eigvalsh(mat)))
+        print(f"  [PSD GA @ {f_hz/1e9:5.1f} GHz] self={mat[0,0]:+.2f} m^-1 | minEig(-Im GA)={min_eig:+.2e}")
+        assert min_eig > -1e-2 * max(mat[0, 0], 1.0), f"Non-PSD GA Gram matrix at {f_hz} Hz: {min_eig}"
+
+
+def default_grids_mB() -> tuple[np.ndarray, np.ndarray]:
+    rho_grid_um = np.concatenate([np.geomspace(0.1, 200.0, 44), np.linspace(220.0, 2000.0, 56)])
+    freq_grid_hz = np.concatenate([[0.0], np.geomspace(0.1e9, 40.0e9, 16), np.linspace(45.0e9, 110.0e9, 14)])
+    return rho_grid_um, freq_grid_hz
+
+
 def write_clkg_bin(
     out_path: Path,
     bottom_is_pec: bool,
@@ -764,6 +1055,7 @@ def main() -> int:
     parser.add_argument("--xml", type=Path, default=Path("packages/web/public/data/SG13G2_300um.xml"))
     parser.add_argument("--out", type=Path, default=Path("packages/web/public/data/sg13g2_greens_v1.bin"))
     parser.add_argument("--bottom-bc", choices=["pec", "air"], default="pec")
+    parser.add_argument("--f-max-ghz", type=float, default=110.0, help="Upper LUT frequency in GHz (default: 110.0)")
     parser.add_argument("--verify", action="store_true", help="Run analytical verification checks")
     args = parser.parse_args()
 
@@ -773,12 +1065,24 @@ def main() -> int:
 
     if args.verify:
         run_analytical_verification(stackup, bottom_is_pec)
+        verify_formc_gates(stackup)
 
     t0 = time.perf_counter()
     z_planes_um = np.array(stackup.z_planes_um, dtype=np.float64)
-    rho_grid_um = np.geomspace(0.1, 2000.0, 64)
+    if abs(args.f_max_ghz - 110.0) < 1e-9:
+        rho_grid_um, freq_grid_hz = default_grids_mB()
+    else:
+        rho_grid_um, _ = default_grids_mB()
+        f_max = args.f_max_ghz * 1e9
+        if f_max > 45.0e9:
+            freq_grid_hz = np.concatenate([
+                [0.0],
+                np.geomspace(0.1e9, min(40.0e9, 0.65 * f_max), 16),
+                np.linspace(min(45.0e9, 0.70 * f_max), f_max, 14),
+            ])
+        else:
+            freq_grid_hz = np.concatenate([[0.0], np.geomspace(0.1e9, max(f_max, 0.2e9), 24)])
     rho_grid_m = rho_grid_um * 1e-6
-    freq_grid_hz = np.concatenate([[0.0], np.geomspace(0.1e9, 65.0e9, 16)])
 
     conf_s_um = np.geomspace(1.5, 40.0, 16)
     print("Solving 2D Laplace PDE for conformal TopMetal2 passivation factor...")
@@ -798,21 +1102,19 @@ def main() -> int:
     gv_scat = np.zeros((n_pairs, n_f, n_r), dtype=np.complex128)
     ga_scat = np.zeros((n_pairs, n_f, n_r), dtype=np.complex128)
 
-    print(f"Computing Sommerfeld LUT: {n_pairs} pairs x {n_f} freqs x {n_r} rho points...")
-    for pi, (i, j) in enumerate(pairs):
-        za = float(z_planes_um[i]) * 1e-6
-        zb = float(z_planes_um[j]) * 1e-6
-        for fi, f_hz in enumerate(freq_grid_hz):
-            gv_scat[pi, fi] = sommerfeld_integrate(
-                stackup.slabs, za, zb, rho_grid_m, float(f_hz), "gv", bottom_is_pec
-            )
-            ga_scat[pi, fi] = sommerfeld_integrate(
-                stackup.slabs, za, zb, rho_grid_m, float(f_hz), "ga", bottom_is_pec
-            )
-        if (pi + 1) % 20 == 0 or pi + 1 == n_pairs:
-            print(f"  progress: {pi + 1}/{n_pairs} pairs ({time.perf_counter() - t0:.1f}s)", flush=True)
+    z_m = z_planes_um * 1e-6
+    print(f"Computing Formulation-C Sommerfeld LUT: {n_pairs} pairs x {n_f} freqs x {n_r} rho pts (0..{args.f_max_ghz:.1f} GHz)...")
+    for fi, f_hz in enumerate(freq_grid_hz):
+        gvf, gaf = solve_freq_formc_batched(
+            stackup.slabs, z_m, pairs, rho_grid_m, float(f_hz), bottom_is_pec
+        )
+        gv_scat[:, fi, :] = gvf
+        ga_scat[:, fi, :] = gaf
+        print(f"  freq {fi + 1:2d}/{n_f}: {float(f_hz) * 1e-9:6.2f} GHz ({time.perf_counter() - t0:.1f}s)", flush=True)
 
     assert np.all(np.isfinite(gv_scat)) and np.all(np.isfinite(ga_scat)), "NaN/Inf in LUT!"
+    if bottom_is_pec:
+        check_lut_ga_psd(z_planes_um, rho_grid_um, freq_grid_hz, ga_scat)
     write_clkg_bin(
         args.out,
         bottom_is_pec,

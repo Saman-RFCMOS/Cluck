@@ -355,22 +355,43 @@ pub fn assemble_panel_potential_matrix(
     let np = panels.len();
     let inv_4pi_eps0 = 1.0 / (4.0 * PI * EPS0);
     let inv_eps_ref = 1.0 / greens.eps_ref();
+    let k_ref = greens.k_ref(freq_hz);
+    // Charge-neutral gauge shift (+j*k_ref) cancels the constant ungrounded radiation floor
+    // on floating ports (exact zero change whenever sum Q_j = 0: differential or grounded circuits).
+    let ret_kernel = |r_m: f64| -> C64 {
+        if freq_hz <= 0.0 {
+            C64::ZERO
+        } else {
+            let kr = r_m * k_ref;
+            if kr < 1e-4 {
+                C64::new(-0.5 * k_ref * k_ref * r_m, (kr * kr * k_ref) / 6.0)
+            } else {
+                (C64::exp_i(-kr) - C64::ONE).scale(1.0 / r_m) + C64::new(0.0, k_ref)
+            }
+        }
+    };
 
     let mut p_mat = vec![C64::ZERO; np * np];
     for (i, pi) in panels.iter().enumerate() {
         let inv_r_self = panel_inv_r_avg_m_inv(pi, pi);
+        let r_self_m = if inv_r_self > 0.0 { 1.0 / inv_r_self } else { 0.0 };
         let scat_self = greens.gv_scat(pi.center_um[2], pi.center_um[2], 0.0, freq_hz);
         p_mat[i * np + i] =
-            (C64::from_real(inv_r_self * inv_eps_ref) + scat_self).scale(inv_4pi_eps0);
+            ((C64::from_real(inv_r_self) + ret_kernel(r_self_m)).scale(inv_eps_ref) + scat_self)
+                .scale(inv_4pi_eps0);
 
         for (offset, pj) in panels.iter().skip(i + 1).enumerate() {
             let j = i + 1 + offset;
-            // Symmetrized average homogeneous 1/R kernel
+            // Symmetrized average homogeneous 1/R kernel + retarded Formulation-C correction
             let inv_r = 0.5 * (panel_inv_r_avg_m_inv(pi, pj) + panel_inv_r_avg_m_inv(pj, pi));
-            let rho_um =
-                (pi.center_um[0] - pj.center_um[0]).hypot(pi.center_um[1] - pj.center_um[1]);
+            let dx_um = pi.center_um[0] - pj.center_um[0];
+            let dy_um = pi.center_um[1] - pj.center_um[1];
+            let dz_um = pi.center_um[2] - pj.center_um[2];
+            let rho_um = dx_um.hypot(dy_um);
+            let r_m = (rho_um * rho_um + dz_um * dz_um).sqrt() * 1e-6;
             let scat = greens.gv_scat(pi.center_um[2], pj.center_um[2], rho_um, freq_hz);
-            let pij = (C64::from_real(inv_r * inv_eps_ref) + scat).scale(inv_4pi_eps0);
+            let pij = ((C64::from_real(inv_r) + ret_kernel(r_m)).scale(inv_eps_ref) + scat)
+                .scale(inv_4pi_eps0);
 
             p_mat[i * np + j] = pij;
             p_mat[j * np + i] = pij;

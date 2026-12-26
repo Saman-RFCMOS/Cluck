@@ -227,9 +227,9 @@ mod tests {
             )
             .unwrap();
 
-        assert!((out.summary.r_dc_ohm.unwrap() - 1.8644).abs() < 0.01);
+        assert!((out.summary.r_dc_ohm.unwrap() - 1.8540).abs() < 0.005, "unexpected r_dc={:?}", out.summary.r_dc_ohm);
         let srf = out.summary.srf_ghz.unwrap();
-        assert!(srf > 25.0 && srf < 30.0, "unexpected srf={srf}");
+        assert!(srf > 31.0 && srf < 34.0, "unexpected srf={srf}");
         assert!(out.summary.max_reciprocity_err < 1e-10);
         assert!(out.summary.min_passivity_margin >= -1e-9);
     }

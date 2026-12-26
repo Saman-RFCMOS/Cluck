@@ -18,6 +18,8 @@ pub enum GreensError {
     Truncated { expected: usize, got: usize },
     #[error("non-finite value detected in CLKG table")]
     NonFinite,
+    #[error("frequency {freq_hz:.3e} Hz exceeds CLKG LUT ceiling {max_hz:.3e} Hz (supported: 0..{max_ghz:.1} GHz)")]
+    FrequencyOutOfRange { freq_hz: f64, max_hz: f64, max_ghz: f64 },
 }
 
 #[derive(Debug, Clone)]
@@ -180,11 +182,54 @@ impl GreensLut {
         (lo_p + 1, hi_p + 1, t)
     }
 
+    /// Lowest frequency [Hz] stored in this LUT.
+    pub fn f_min_hz(&self) -> f64 {
+        self.freq_grid_hz.first().copied().unwrap_or(0.0)
+    }
+
+    /// Highest frequency [Hz] stored in this LUT (no silent clamping past this ceiling).
+    pub fn f_max_hz(&self) -> f64 {
+        self.freq_grid_hz.last().copied().unwrap_or(0.0)
+    }
+
+    /// Validate `freq_hz` lies within the table's supported band (allows float32 header rounding).
+    pub fn check_freq_range(&self, freq_hz: f64) -> Result<(), GreensError> {
+        let max_hz = self.f_max_hz();
+        if !freq_hz.is_finite() || freq_hz < 0.0 || (max_hz > 0.0 && freq_hz > max_hz * (1.0 + 1e-5)) {
+            return Err(GreensError::FrequencyOutOfRange {
+                freq_hz,
+                max_hz,
+                max_ghz: max_hz * 1e-9,
+            });
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn rho_bracket(&self, rho_um: f64) -> (usize, usize, f64) {
+        let r = rho_um.max(0.0);
+        let (lo, hi, t_lin) = Self::bracket(&self.rho_grid_um, r);
+        if lo == hi {
+            return (lo, hi, 0.0);
+        }
+        let r0 = self.rho_grid_um[lo];
+        let r1 = self.rho_grid_um[hi];
+        // Hybrid grid: use linear rho in the uniform far-field tail (avoids curved phase interp)
+        // and log rho in the near field where 1/rho varies rapidly across decades.
+        if r0 > 0.0 && r1 <= 1.15 * r0 {
+            (lo, hi, t_lin)
+        } else {
+            let t_log = (r.max(1e-12).ln() - self.log_rho_grid[lo])
+                / (self.log_rho_grid[hi] - self.log_rho_grid[lo]);
+            (lo, hi, t_log.clamp(0.0, 1.0))
+        }
+    }
+
     fn interp_table(&self, table: &[C64], z_a_um: f64, z_b_um: f64, rho_um: f64, freq_hz: f64) -> C64 {
         let (ia0, ia1, ta) = Self::bracket(&self.z_planes_um, z_a_um);
         let (ib0, ib1, tb) = Self::bracket(&self.z_planes_um, z_b_um);
         let (if0, if1, tf) = self.freq_bracket(freq_hz);
-        let (ir0, ir1, tr) = Self::bracket(&self.log_rho_grid, rho_um.max(1e-12).ln());
+        let (ir0, ir1, tr) = self.rho_bracket(rho_um);
         let n_f = self.freq_grid_hz.len();
         let n_r = self.rho_grid_um.len();
 
@@ -249,6 +294,29 @@ impl GreensModel {
 
     pub fn k_ref(&self, freq_hz: f64) -> f64 {
         (2.0 * PI * freq_hz / C0) * self.eps_ref().sqrt()
+    }
+
+    pub fn f_max_hz(&self) -> f64 {
+        match self {
+            Self::Homogeneous { .. } => f64::INFINITY,
+            Self::Stratified(lut) => lut.f_max_hz(),
+        }
+    }
+
+    pub fn check_freq_range(&self, freq_hz: f64) -> Result<(), GreensError> {
+        match self {
+            Self::Homogeneous { .. } => {
+                if !freq_hz.is_finite() || freq_hz < 0.0 {
+                    return Err(GreensError::FrequencyOutOfRange {
+                        freq_hz,
+                        max_hz: f64::INFINITY,
+                        max_ghz: f64::INFINITY,
+                    });
+                }
+                Ok(())
+            }
+            Self::Stratified(lut) => lut.check_freq_range(freq_hz),
+        }
     }
 
     pub fn gv_scat(&self, z_a_um: f64, z_b_um: f64, rho_um: f64, freq_hz: f64) -> C64 {

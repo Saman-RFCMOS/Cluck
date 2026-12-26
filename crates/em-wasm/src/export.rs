@@ -118,9 +118,7 @@ pub fn build_freq_grid(f_start_hz: f64, f_stop_hz: f64, points: usize, log_space
 }
 
 pub fn to_point_export(pt: &FreqPointResult) -> PointExport {
-    let min_passiv = (0..pt.n_ports)
-        .map(|c| pt.passivity_margin_col(c))
-        .fold(f64::INFINITY, f64::min);
+    let min_passiv = pt.min_passivity_eig();
     let s11_db = mag_to_db(pt.s(0, 0).abs());
     let s21_db = if pt.n_ports >= 2 {
         Some(mag_to_db(pt.s(1, 0).abs()))
@@ -191,9 +189,7 @@ pub fn summarize_sweep(results: &[FreqPointResult], r_dc_ohm: Option<f64>) -> Sw
     for pt in results {
         let f_ghz = pt.freq_hz * 1e-9;
         max_recip = max_recip.max(pt.reciprocity_err());
-        for col in 0..pt.n_ports {
-            min_passiv = min_passiv.min(pt.passivity_margin_col(col));
-        }
+        min_passiv = min_passiv.min(pt.min_passivity_eig());
 
         if pt.n_ports == 3 {
             if let Some(m) = extract_ind_ct_metrics(pt) {
@@ -248,24 +244,26 @@ pub fn summarize_sweep(results: &[FreqPointResult], r_dc_ohm: Option<f64>) -> Sw
         }
     }
 
+    let diff_z = |pt: &FreqPointResult| -> Option<C64> {
+        if pt.z_diff.is_some() {
+            pt.z_diff
+        } else if pt.n_ports >= 3 {
+            Some(pt.z(0, 0) + pt.z(1, 1) - pt.z(0, 1) - pt.z(1, 0))
+        } else {
+            None
+        }
+    };
     for pair in results.windows(2) {
-        if pair[0].n_ports == 3 && pair[1].n_ports == 3 {
-            if let (Some(m0), Some(m1)) =
-                (extract_ind_ct_metrics(&pair[0]), extract_ind_ct_metrics(&pair[1]))
-            {
-                if m0.l_diff_nh > 0.0 && m1.l_diff_nh <= 0.0 {
-                    let t = m0.l_diff_nh / (m0.l_diff_nh - m1.l_diff_nh);
+        if let (Some(z0), Some(z1)) = (diff_z(&pair[0]), diff_z(&pair[1])) {
+            if z0.norm_sq() > 1e-36 && z1.norm_sq() > 1e-36 {
+                let y0_im = z0.inv().im;
+                let y1_im = z1.inv().im;
+                if y0_im.is_finite() && y1_im.is_finite() && y0_im < 0.0 && y1_im >= 0.0 {
+                    let t = -y0_im / (y1_im - y0_im);
                     let f = pair[0].freq_hz + t * (pair[1].freq_hz - pair[0].freq_hz);
                     srf_ghz = Some(f * 1e-9);
                     break;
                 }
-            }
-        } else if let (Some(z0), Some(z1)) = (pair[0].z_diff, pair[1].z_diff) {
-            if z0.im > 0.0 && z1.im <= 0.0 {
-                let t = z0.im / (z0.im - z1.im);
-                let f = pair[0].freq_hz + t * (pair[1].freq_hz - pair[0].freq_hz);
-                srf_ghz = Some(f * 1e-9);
-                break;
             }
         }
     }
@@ -398,9 +396,7 @@ pub fn format_csv(results: &[FreqPointResult]) -> String {
         for pt in results {
             let f_ghz = pt.freq_hz * 1e-9;
             let recip = pt.reciprocity_err();
-            let passiv = (0..pt.n_ports)
-                .map(|c| pt.passivity_margin_col(c))
-                .fold(f64::INFINITY, f64::min);
+            let passiv = pt.min_passivity_eig();
             if let (Some(tm), Some(bm)) = (extract_transformer_metrics(pt), extract_balun_metrics(pt)) {
                 let il_min = tm.il_min_db.map(|v| format!("{v:.4}")).unwrap_or_default();
                 let _ = writeln!(
@@ -432,9 +428,7 @@ pub fn format_csv(results: &[FreqPointResult]) -> String {
         let l_diff = l_opt.map(|v| format!("{v:.6}")).unwrap_or_default();
         let q_diff = q_opt.map(|v| format!("{v:.4}")).unwrap_or_default();
         let recip = pt.reciprocity_err();
-        let passiv = (0..pt.n_ports)
-            .map(|c| pt.passivity_margin_col(c))
-            .fold(f64::INFINITY, f64::min);
+        let passiv = pt.min_passivity_eig();
         let s11_db = mag_to_db(pt.s(0, 0).abs());
         let s21_db = if pt.n_ports >= 2 {
             format!("{:.4}", mag_to_db(pt.s(1, 0).abs()))

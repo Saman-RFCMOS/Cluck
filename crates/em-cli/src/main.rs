@@ -150,33 +150,42 @@ fn run_single(req: &RunRequest<'_>) -> Result<(), String> {
         "Summary: R_dc={r_dc_str} | L_low={l_str} | Q_peak={q_str} | SRF={srf_str}"
     );
     println!(
-        "Physics: max|S_ij-S_ji|={:.2e} | min(1-sum|S|^2)={:.2e} | solve={solve_ms:.1} ms ({:.1} ms/pt, total={total_ms:.1} ms)",
+        "Physics: max|S_ij-S_ji|={:.2e} | minEig(I-S^H S)={:.2e} | solve={solve_ms:.1} ms ({:.1} ms/pt, total={total_ms:.1} ms)",
         summary.max_reciprocity_err,
         summary.min_passivity_margin,
         solve_ms / req.freqs_hz.len().max(1) as f64
     );
 
     // Multi-port RF summary for 3-port center-tapped inductors and 4-port transformers / baluns
+    let srf_limit_ghz = summary.srf_ghz.unwrap_or(f64::INFINITY);
     if let Some(first) = results.first() {
         if first.n_ports == 3 {
             let mut best_q = 0.0_f64;
             let mut best_fq = 0.0_f64;
             let mut max_sym = 0.0_f64;
+            let mut max_x_sym = 0.0_f64;
             for pt in &results {
+                let f_ghz = pt.freq_hz * 1e-9;
                 if let Some(m) = extract_ind_ct_metrics(pt) {
-                    if m.q_diff > best_q {
+                    if f_ghz < srf_limit_ghz && m.q_diff > best_q {
                         best_q = m.q_diff;
-                        best_fq = pt.freq_hz * 1e-9;
+                        best_fq = f_ghz;
                     }
                     if let Some(e) = m.ct_sym_err {
                         max_sym = max_sym.max(e);
+                    }
+                    if f_ghz < srf_limit_ghz {
+                        if let Some(ex) = m.ct_x_sym_err {
+                            max_x_sym = max_x_sym.max(ex);
+                        }
                     }
                 }
             }
             if let Some(m0) = extract_ind_ct_metrics(first) {
                 let l_gnd = m0.l_diff_ct_gnd_nh.map(|v| format!("{v:.4} nH")).unwrap_or_else(|| "N/A".into());
+                let dr0 = m0.ct_r_asym_ohm.map(|v| format!("{v:.3} Ω")).unwrap_or_else(|| "N/A".into());
                 println!(
-                    "Multi-port RF metrics (3-port CT): L_diff={:.4} nH | L_diff(CT=0)={l_gnd} | Q_peak={best_q:.2} @ {best_fq:.2} GHz | max CT sym err={max_sym:.2e}",
+                    "Multi-port RF metrics (3-port CT): L_diff={:.4} nH | L_diff(CT=0)={l_gnd} | Q_peak={best_q:.2} @ {best_fq:.2} GHz | SRF_Y={srf_str} | max |Z| sym={max_sym:.2e} (low-f dR={dr0}, max X sym f<SRF={max_x_sym:.2e})",
                     m0.l_diff_nh
                 );
             }
@@ -186,33 +195,64 @@ fn run_single(req: &RunRequest<'_>) -> Result<(), String> {
             let mut best_kq = 0.0_f64;
             let mut best_kq_f = 0.0_f64;
             for pt in &results {
+                let f_ghz = pt.freq_hz * 1e-9;
+                if f_ghz >= srf_limit_ghz {
+                    continue;
+                }
                 if let Some(tm) = extract_transformer_metrics(pt) {
                     if let Some(il) = tm.il_min_db {
                         if il < best_il {
                             best_il = il;
-                            best_il_f = pt.freq_hz * 1e-9;
+                            best_il_f = f_ghz;
                         }
                     }
                     if tm.k_sqrt_qp_qs > best_kq {
                         best_kq = tm.k_sqrt_qp_qs;
-                        best_kq_f = pt.freq_hz * 1e-9;
+                        best_kq_f = f_ghz;
                     }
                 }
             }
             if let Some(tm0) = extract_transformer_metrics(first) {
-                let il_str = if best_il.is_finite() { format!("{best_il:.2} dB @ {best_il_f:.2} GHz") } else { "N/A".into() };
+                let il_str = if best_il.is_finite() {
+                    format!("{best_il:.2} dB @ {best_il_f:.2} GHz")
+                } else {
+                    "N/A".into()
+                };
                 println!(
-                    "Multi-port RF metrics (4-port Xfmr @ {:.2} GHz): Lp={:.4} nH | Ls={:.4} nH | M={:.4} nH | k={:.4} | max|k|sqrt(QpQs)={best_kq:.2} @ {best_kq_f:.2} GHz | IL_min={il_str}",
+                    "Multi-port RF metrics (4-port Xfmr @ {:.2} GHz, f<SRF_p={srf_str}): Lp={:.4} nH | Ls={:.4} nH | M={:.4} nH | k={:.4} | max|k|sqrt(QpQs)={best_kq:.2} @ {best_kq_f:.2} GHz | IL_min={il_str}",
                     first.freq_hz * 1e-9, tm0.lp_nh, tm0.ls_nh, tm0.m_nh, tm0.k
                 );
             }
             if req.label == "balun" {
-                // Report 3-port balun figures at the midpoint (or lowest IL_diff)
-                let mid = &results[results.len() / 2];
-                if let Some(bm) = extract_balun_metrics(mid) {
+                let bal_pts: Vec<_> = results
+                    .iter()
+                    .filter(|pt| pt.freq_hz * 1e-9 < srf_limit_ghz)
+                    .filter_map(|pt| extract_balun_metrics(pt).map(|bm| (pt.freq_hz * 1e-9, bm)))
+                    .collect();
+                let best_balanced = bal_pts
+                    .iter()
+                    .filter(|(_, bm)| bm.amp_imb_db.abs() <= 1.0 && bm.phase_imb_deg.abs() <= 15.0)
+                    .min_by(|a, b| a.1.il_diff_db.total_cmp(&b.1.il_diff_db));
+                if let Some((f_ghz, bm)) = best_balanced {
                     println!(
-                        "Balun metrics (4->3 S-reduction @ {:.2} GHz): IL_diff={:.2} dB | S11={:.2} dB | dA={:+.3} dB | dPhi={:+.2} deg | CMRR={:.1} dB",
-                        mid.freq_hz * 1e-9, bm.il_diff_db, bm.s11_db, bm.amp_imb_db, bm.phase_imb_deg, bm.cmrr_db
+                        "Balun balanced (|dA|<=1 dB, |dPhi|<=15 deg @ {f_ghz:.2} GHz): IL_diff={:.2} dB | S11={:.2} dB | dA={:+.3} dB | dPhi={:+.2} deg | CMRR={:.1} dB",
+                        bm.il_diff_db, bm.s11_db, bm.amp_imb_db, bm.phase_imb_deg, bm.cmrr_db
+                    );
+                } else if let Some((f_ghz, bm)) = bal_pts.iter().max_by(|a, b| a.1.cmrr_db.total_cmp(&b.1.cmrr_db)) {
+                    println!(
+                        "Balun best-CMRR (none met |dA|<=1 dB & |dPhi|<=15 deg @ {f_ghz:.2} GHz): IL_diff={:.2} dB | S11={:.2} dB | dA={:+.3} dB | dPhi={:+.2} deg | CMRR={:.1} dB",
+                        bm.il_diff_db, bm.s11_db, bm.amp_imb_db, bm.phase_imb_deg, bm.cmrr_db
+                    );
+                }
+                if let Some((f_ghz, bm)) = bal_pts.iter().min_by(|a, b| a.1.il_diff_db.total_cmp(&b.1.il_diff_db)) {
+                    let tag = if bm.amp_imb_db.abs() > 1.0 || bm.phase_imb_deg.abs() > 15.0 {
+                        " [unbalanced/near-SRF]"
+                    } else {
+                        ""
+                    };
+                    println!(
+                        "Balun raw min IL_diff (f<SRF_p @ {f_ghz:.2} GHz){tag}: IL_diff={:.2} dB | S11={:.2} dB | dA={:+.3} dB | dPhi={:+.2} deg | CMRR={:.1} dB",
+                        bm.il_diff_db, bm.s11_db, bm.amp_imb_db, bm.phase_imb_deg, bm.cmrr_db
                     );
                 }
             }
@@ -255,8 +295,14 @@ fn run_single(req: &RunRequest<'_>) -> Result<(), String> {
             ));
         }
         if summary.min_passivity_margin < -1e-7 {
+            let worst_f = results
+                .iter()
+                .map(|pt| (pt.freq_hz * 1e-9, summarize_sweep(std::slice::from_ref(pt), None).min_passivity_margin))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(f, v)| format!(" (worst @ {f:.2} GHz: {v:.2e})"))
+                .unwrap_or_default();
             return Err(format!(
-                "passivity check failed on {}: {:.2e} < -1e-7",
+                "passivity check failed on {}: {:.2e} < -1e-7{worst_f}",
                 req.label, summary.min_passivity_margin
             ));
         }

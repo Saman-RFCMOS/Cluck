@@ -57,6 +57,10 @@ pub struct IndCtMetrics {
     pub l_diff_ct_gnd_nh: Option<f64>,
     /// Relative symmetry error |Z11^(3g) - Z22^(3g)| / mean(|Z11^(3g)|, |Z22^(3g)|).
     pub ct_sym_err: Option<f64>,
+    /// Grounded-CT half-winding resistance mismatch |R11^(3g) - R22^(3g)| [Ohm].
+    pub ct_r_asym_ohm: Option<f64>,
+    /// Grounded-CT reactance symmetry error |X11^(3g) - X22^(3g)| / mean(|X11^(3g)|, |X22^(3g)|).
+    pub ct_x_sym_err: Option<f64>,
 }
 
 pub fn extract_ind_ct_metrics(pt: &FreqPointResult) -> Option<IndCtMetrics> {
@@ -77,23 +81,31 @@ pub fn extract_ind_ct_metrics(pt: &FreqPointResult) -> Option<IndCtMetrics> {
         0.0
     };
 
-    let (l_diff_ct_gnd_nh, ct_sym_err) = if let Some(inv_z22) = c_div(C64::ONE, z(2, 2)) {
-        let zg = |r, c| c_sub(z(r, c), c_mul(c_mul(z(r, 2), z(2, c)), inv_z22));
-        let z00 = zg(0, 0);
-        let z11 = zg(1, 1);
-        let z01 = zg(0, 1);
-        let z10 = zg(1, 0);
-        let zdg = c_sub(c_sub(c_add(z00, z11), z01), z10);
-        let denom = 0.5 * (z00.abs() + z11.abs());
-        let sym = if denom > 1e-18 {
-            Some(c_sub(z00, z11).abs() / denom)
+    let (l_diff_ct_gnd_nh, ct_sym_err, ct_r_asym_ohm, ct_x_sym_err) =
+        if let Some(inv_z22) = c_div(C64::ONE, z(2, 2)) {
+            let zg = |r, c| c_sub(z(r, c), c_mul(c_mul(z(r, 2), z(2, c)), inv_z22));
+            let z00 = zg(0, 0);
+            let z11 = zg(1, 1);
+            let z01 = zg(0, 1);
+            let z10 = zg(1, 0);
+            let zdg = c_sub(c_sub(c_add(z00, z11), z01), z10);
+            let denom = 0.5 * (z00.abs() + z11.abs());
+            let sym = if denom > 1e-18 {
+                Some(c_sub(z00, z11).abs() / denom)
+            } else {
+                None
+            };
+            let r_asym = Some((z00.re - z11.re).abs());
+            let x_denom = 0.5 * (z00.im.abs() + z11.im.abs());
+            let x_sym = if x_denom > 1e-18 {
+                Some((z00.im - z11.im).abs() / x_denom)
+            } else {
+                None
+            };
+            (Some((zdg.im / omega) * 1e9), sym, r_asym, x_sym)
         } else {
-            None
+            (None, None, None, None)
         };
-        (Some((zdg.im / omega) * 1e9), sym)
-    } else {
-        (None, None)
-    };
 
     Some(IndCtMetrics {
         r_diff_ohm,
@@ -101,6 +113,8 @@ pub fn extract_ind_ct_metrics(pt: &FreqPointResult) -> Option<IndCtMetrics> {
         q_diff,
         l_diff_ct_gnd_nh,
         ct_sym_err,
+        ct_r_asym_ohm,
+        ct_x_sym_err,
     })
 }
 

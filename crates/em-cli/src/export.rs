@@ -48,26 +48,41 @@ pub fn summarize_sweep(results: &[FreqPointResult], r_dc_ohm: Option<f64>) -> Sw
     let mut q_peak: Option<(f64, f64)> = None;
     let mut srf_ghz: Option<f64> = None;
 
-    for pt in results {
-        max_recip = max_recip.max(pt.reciprocity_err());
-        for col in 0..pt.n_ports {
-            min_passiv = min_passiv.min(pt.passivity_margin_col(col));
+    // First inductive (Im(Y) < 0) -> capacitive (Im(Y) >= 0) zero crossing of Im(Y_diff).
+    let diff_z = |pt: &FreqPointResult| -> Option<em_solver::C64> {
+        if pt.z_diff.is_some() {
+            pt.z_diff
+        } else if pt.n_ports >= 3 {
+            Some(pt.z(0, 0) + pt.z(1, 1) - pt.z(0, 1) - pt.z(1, 0))
+        } else {
+            None
         }
-        if let Some(q) = pt.q_diff() {
-            if q > 0.0 && q_peak.map(|(qp, _)| q > qp).unwrap_or(true) {
-                q_peak = Some((q, pt.freq_hz * 1e-9));
+    };
+    for pair in results.windows(2) {
+        if let (Some(z0), Some(z1)) = (diff_z(&pair[0]), diff_z(&pair[1])) {
+            if z0.norm_sq() > 1e-36 && z1.norm_sq() > 1e-36 {
+                let y0_im = z0.inv().im;
+                let y1_im = z1.inv().im;
+                if y0_im.is_finite() && y1_im.is_finite() && y0_im < 0.0 && y1_im >= 0.0 {
+                    let t = -y0_im / (y1_im - y0_im);
+                    let f = pair[0].freq_hz + t * (pair[1].freq_hz - pair[0].freq_hz);
+                    srf_ghz = Some(f * 1e-9);
+                    break;
+                }
             }
         }
     }
+    let srf_limit_ghz = srf_ghz.unwrap_or(f64::INFINITY);
 
-    // First inductive -> capacitive zero crossing of Im(Z_diff)
-    for pair in results.windows(2) {
-        if let (Some(z0), Some(z1)) = (pair[0].z_diff, pair[1].z_diff) {
-            if z0.im > 0.0 && z1.im <= 0.0 {
-                let t = z0.im / (z0.im - z1.im);
-                let f = pair[0].freq_hz + t * (pair[1].freq_hz - pair[0].freq_hz);
-                srf_ghz = Some(f * 1e-9);
-                break;
+    for pt in results {
+        max_recip = max_recip.max(pt.reciprocity_err());
+        min_passiv = min_passiv.min(pt.min_passivity_eig());
+        let f_ghz = pt.freq_hz * 1e-9;
+        if f_ghz < srf_limit_ghz {
+            if let Some(q) = pt.q_diff() {
+                if q > 0.0 && q_peak.map(|(qp, _)| q > qp).unwrap_or(true) {
+                    q_peak = Some((q, f_ghz));
+                }
             }
         }
     }

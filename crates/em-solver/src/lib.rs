@@ -222,28 +222,37 @@ mod tests {
         assert!(lut.bottom_is_pec);
         assert!((lut.eps_ref - 4.1).abs() < 1e-5);
         assert_eq!(lut.z_planes_um.len(), 12);
-        assert_eq!(lut.rho_grid_um.len(), 64);
-        assert_eq!(lut.freq_grid_hz.len(), 17);
+        assert_eq!(lut.rho_grid_um.len(), 100);
+        assert_eq!(lut.freq_grid_hz.len(), 31);
         assert_eq!(lut.conf_s_um.len(), 16);
+        assert!((lut.f_max_hz() - 110e9).abs() < 1e4, "f_max={}", lut.f_max_hz());
+        assert!(lut.check_freq_range(110e9).is_ok());
+        assert!(lut.check_freq_range(115e9).is_err());
 
         assert!((lut.conformal_alpha(1.5) - 0.9969).abs() < 0.01);
         assert!((lut.conformal_alpha(40.0) - 0.5513).abs() < 0.01);
 
-        // Off-grid symmetry and passivity check at 13.7 GHz
+        // Off-grid symmetry and passivity check at 13.7 GHz (near-field k*rho < pi)
         let g1 = lut.gv_scat(2.1, 12.5, 37.0, 13.7e9);
         let g2 = lut.gv_scat(12.5, 2.1, 37.0, 13.7e9);
         assert!((g1 - g2).abs() < 1e-12);
-        assert!(g1.im >= 0.0);
+        assert!(g1.im >= 0.0, "g1={g1:?}");
 
         let ga1 = lut.ga_scat(2.1, 12.5, 37.0, 13.7e9);
         let ga2 = lut.ga_scat(12.5, 2.1, 37.0, 13.7e9);
         assert!((ga1 - ga2).abs() < 1e-12);
-
-        // Total G_A imaginary part must remain passive (<= 0)
         let r_m = (37.0_f64.hypot(12.5 - 2.1)) * 1e-6;
         let k_ref = (2.0 * std::f64::consts::PI * 13.7e9 / C0) * lut.eps_ref.sqrt();
         let ga_tot = C64::exp_i(-k_ref * r_m).scale(1.0 / r_m) + ga1;
         assert!(ga_tot.im <= 0.0, "ga_tot={ga_tot:?}");
+
+        // Hybrid far-field interpolation + W-band self-term passivity at 110 GHz
+        let g_far1 = lut.ga_scat(12.73, 12.73, 1234.5, 110e9);
+        let g_far2 = lut.ga_scat(12.73, 12.73, 1234.5, 110e9);
+        assert!((g_far1 - g_far2).abs() < 1e-12 && g_far1.re.is_finite());
+        let k110 = (2.0 * std::f64::consts::PI * 110e9 / C0) * lut.eps_ref.sqrt();
+        let im_self_110 = -k110 + lut.ga_scat(12.73, 12.73, 0.0, 110e9).im;
+        assert!(im_self_110 < 0.0, "im_self_110={im_self_110}");
     }
 
     #[test]

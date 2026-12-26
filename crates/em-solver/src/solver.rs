@@ -26,6 +26,8 @@ pub enum SolverError {
     },
     #[error("mesh DC network error: {0}")]
     DcNetwork(String),
+    #[error("{0}")]
+    FrequencyOutOfRange(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,12 +106,94 @@ impl FreqPointResult {
     }
 
     /// Minimum passivity margin of column `col`: `1 - sum_i |S_{i,col}|^2` (>= 0 means passive).
+    /// Note: necessary but NOT sufficient for passivity; prefer [`Self::min_passivity_eig`].
     pub fn passivity_margin_col(&self, col: usize) -> f64 {
         let mut pwr = 0.0;
         for row in 0..self.n_ports {
             pwr += self.s(row, col).norm_sq();
         }
         1.0 - pwr
+    }
+
+    /// Exact passivity margin: minimum eigenvalue of the Hermitian matrix `I - S^H S`.
+    /// Non-negative iff `||S||_2 <= 1` (computed via complex Hermitian Jacobi rotations).
+    pub fn min_passivity_eig(&self) -> f64 {
+        let n = self.n_ports;
+        if n == 0 {
+            return 0.0;
+        }
+        if n == 1 {
+            return 1.0 - self.s(0, 0).norm_sq();
+        }
+
+        let mut h = vec![C64::ZERO; n * n];
+        for p in 0..n {
+            for q in p..n {
+                let mut sum = C64::ZERO;
+                for k in 0..n {
+                    sum += self.s(k, p).conj() * self.s(k, q);
+                }
+                let val = if p == q {
+                    C64::from_real(1.0 - sum.re)
+                } else {
+                    -sum
+                };
+                h[p * n + q] = val;
+                if p != q {
+                    h[q * n + p] = val.conj();
+                }
+            }
+        }
+
+        for _ in 0..(100 * n * n) {
+            let (mut p, mut q, mut max_off, mut max_diag) = (0, 1, 0.0_f64, 0.0_f64);
+            for i in 0..n {
+                max_diag = max_diag.max(h[i * n + i].re.abs());
+                for j in (i + 1)..n {
+                    let mag = h[i * n + j].abs();
+                    if mag > max_off {
+                        max_off = mag;
+                        p = i;
+                        q = j;
+                    }
+                }
+            }
+            if max_off <= 1e-15 * max_diag.max(1.0) {
+                break;
+            }
+            let a = h[p * n + p].re;
+            let b = h[q * n + q].re;
+            let hpq = h[p * n + q];
+            let r = hpq.abs();
+            let g = hpq.scale(1.0 / r);
+            let g_conj = g.conj();
+            let tau = (b - a) / (2.0 * r);
+            let t = if tau >= 0.0 {
+                -1.0 / (tau + (1.0 + tau * tau).sqrt())
+            } else {
+                1.0 / (-tau + (1.0 + tau * tau).sqrt())
+            };
+            let c = 1.0 / (1.0 + t * t).sqrt();
+            let s = t * c;
+            for k in 0..n {
+                if k == p || k == q {
+                    continue;
+                }
+                let hkp = h[k * n + p];
+                let hkq = h[k * n + q];
+                let new_kp = hkp.scale(c) + (g_conj * hkq).scale(s);
+                let new_kq = -(g * hkp).scale(s) + hkq.scale(c);
+                h[k * n + p] = new_kp;
+                h[p * n + k] = new_kp.conj();
+                h[k * n + q] = new_kq;
+                h[q * n + k] = new_kq.conj();
+            }
+            h[p * n + p] = C64::from_real(a + r * t);
+            h[q * n + q] = C64::from_real(b - r * t);
+            h[p * n + q] = C64::ZERO;
+            h[q * n + p] = C64::ZERO;
+        }
+        (0..n).map(|i| h[i * n + i].re).fold(f64::INFINITY, f64::min)
     }
 }
 
@@ -250,6 +334,10 @@ impl<'a> PreparedSolver<'a> {
                 return Err(SolverError::UnattachedPort(p.number));
             }
         }
+
+        self.greens
+            .check_freq_range(freq_hz)
+            .map_err(|e| SolverError::FrequencyOutOfRange(e.to_string()))?;
 
         let nb = self.mesh.filaments.len();
         let n_pan = self.mesh.panels.len();
@@ -420,6 +508,11 @@ impl<'a> PreparedSolver<'a> {
     }
 
     pub fn sweep(&self, freqs_hz: &[f64]) -> Result<Vec<FreqPointResult>, SolverError> {
+        for &f in freqs_hz {
+            self.greens
+                .check_freq_range(f)
+                .map_err(|e| SolverError::FrequencyOutOfRange(e.to_string()))?;
+        }
         freqs_hz.iter().map(|&f| self.solve_freq(f)).collect()
     }
 }
@@ -483,4 +576,20 @@ pub fn solve_group_capacitance(
         }
     }
     Ok(c_mat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_min_passivity_eig_catches_non_passive_matrix() {
+        let s_mat = vec![
+            C64::new(0.6, 0.0), C64::new(0.0, 0.6),
+            C64::new(0.0, -0.6), C64::new(0.6, 0.0),
+        ];
+        let pt = FreqPointResult { freq_hz: 1e9, n_ports: 2, z_matrix: vec![C64::ZERO; 4], y_matrix: vec![C64::ZERO; 4], s_matrix: s_mat, z_diff: None };
+        assert!((pt.passivity_margin_col(0) - 0.28).abs() < 1e-12);
+        assert!((pt.min_passivity_eig() - (-0.44)).abs() < 1e-12);
+    }
 }
