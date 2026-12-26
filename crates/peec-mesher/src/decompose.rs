@@ -155,8 +155,29 @@ pub fn extract_uniform_ribbon(poly: &PolygonPm) -> Option<RibbonCenterline> {
             continue;
         }
 
-        // Prefer smallest area discrepancy (and break ties by lowest start cap index).
-        if best.as_ref().is_none_or(|(err, _)| area_err < *err) {
+        // For rotated rectangles (n == 4), both orientations match area to floating-point
+        // precision; prefer the narrower width (longer centerline) with a strict total order.
+        let is_better = match &best {
+            None => true,
+            Some((best_err, best_ribbon)) => {
+                let exact = area_err <= 1e-6;
+                let best_exact = *best_err <= 1e-6;
+                if exact != best_exact {
+                    exact
+                } else if exact {
+                    if (avg_w - best_ribbon.width_um).abs() > 1e-6 {
+                        avg_w < best_ribbon.width_um
+                    } else {
+                        area_err < *best_err
+                    }
+                } else if (area_err - *best_err).abs() > 1e-9 {
+                    area_err < *best_err
+                } else {
+                    avg_w < best_ribbon.width_um
+                }
+            }
+        };
+        if is_better {
             best = Some((
                 area_err,
                 RibbonCenterline {
@@ -262,4 +283,37 @@ fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
 fn normalize(a: [f64; 2]) -> [f64; 2] {
     let l = norm(a).max(1e-18);
     [a[0] / l, a[1] / l]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gds_io::PointPm;
+
+    #[test]
+    fn test_extract_uniform_ribbon_prefers_long_axis_on_angled_rect() {
+        // Matches ind_ct TM2 overpass: (32, 115) -> (-32, 99), width = 10 um,
+        // emitted by path_to_polygon in [L0, L1, R1, R0] order.
+        let dx = -64.0_f64;
+        let dy = -16.0_f64;
+        let len = dx.hypot(dy);
+        let nx = -dy / len;
+        let ny = dx / len;
+        let h = 5.0_f64;
+        let l0 = PointPm::from_um(32.0 + h * nx, 115.0 + h * ny);
+        let l1 = PointPm::from_um(-32.0 + h * nx, 99.0 + h * ny);
+        let r1 = PointPm::from_um(-32.0 - h * nx, 99.0 - h * ny);
+        let r0 = PointPm::from_um(32.0 - h * nx, 115.0 - h * ny);
+        let poly = PolygonPm::normalized(vec![l0, l1, r1, r0]).unwrap();
+        let rib = extract_uniform_ribbon(&poly).expect("angled rect must extract as ribbon");
+        assert!((rib.width_um - 10.0).abs() < 1e-3, "got width {}", rib.width_um);
+        assert_eq!(rib.points_um.len(), 2);
+        let p0 = rib.points_um[0];
+        let p1 = rib.points_um[1];
+        let rib_len = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
+        assert!((rib_len - len).abs() < 1e-3, "got len {}", rib_len);
+        let d_a = (p0[0] - 32.0).hypot(p0[1] - 115.0) + (p1[0] + 32.0).hypot(p1[1] - 99.0);
+        let d_b = (p0[0] + 32.0).hypot(p0[1] - 99.0) + (p1[0] - 32.0).hypot(p1[1] - 115.0);
+        assert!(d_a.min(d_b) < 1e-3, "bad endpoints: {:?} -> {:?}", p0, p1);
+    }
 }
