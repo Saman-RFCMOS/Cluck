@@ -24,3 +24,16 @@ jobs:
           node-version: 20
       - run: npm install
       - run: npm run build
+
+  validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy scipy
+      - run: python -m py_compile scripts/validate_external_ref.py scripts/run_milestone_c.py scripts/openems_sg13g2_ref.py
+      - run: python scripts/validate_external_ref.py --self-test
+      - run: python scripts/openems_sg13g2_ref.py --self-test-gds --port-mode single-ended --dry-run
+      - run: python scripts/openems_sg13g2_ref.py --self-test-gds --port-mode diff-gap --dry-run

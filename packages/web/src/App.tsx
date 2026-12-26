@@ -751,6 +751,42 @@ export function App() {
               </div>
             </div>
 
+            {(() => {
+              const pts = sweepResult?.points ?? livePoints;
+              const failPt = pts.find((p) => p.min_passivity_margin < 0);
+              const tone =
+                failPt || fStopGhz > 110
+                  ? { color: "#f87171", bg: "rgba(248,113,113,0.10)", border: "rgba(248,113,113,0.32)" }
+                  : fStopGhz > 65
+                  ? { color: "#fbbf24", bg: "rgba(251,191,36,0.10)", border: "rgba(251,191,36,0.32)" }
+                  : { color: "#34d399", bg: "rgba(52,211,153,0.08)", border: "rgba(52,211,153,0.28)" };
+              const text = failPt
+                ? `Non-passive at ${failPt.freq_ghz.toFixed(1)} GHz (eig ${failPt.min_passivity_margin.toExponential(2)})`
+                : fStopGhz > 110
+                ? "Above 110 GHz experimental ceiling"
+                : fStopGhz > 80
+                ? "Experimental W-band (80–110 GHz): check CM passivity"
+                : fStopGhz > 65
+                ? "Extended band (65–80 GHz): verify CM margin"
+                : "Verified universal band (0.1–65 GHz)";
+              return (
+                <div
+                  role="status"
+                  style={{
+                    fontSize: "11px",
+                    lineHeight: 1.35,
+                    padding: "5px 8px",
+                    borderRadius: "6px",
+                    color: tone.color,
+                    background: tone.bg,
+                    border: `1px solid ${tone.border}`,
+                  }}
+                >
+                  {text}
+                </div>
+              );
+            })()}
+
             <div className="field-row">
               <div className="field">
                 <label htmlFor="pts-count">Points</label>

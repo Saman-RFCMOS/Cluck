@@ -22,7 +22,7 @@ const FRAME_LINE = "rgba(255,255,255,0.12)";
 const TICK_TEXT = "#6c727a";
 
 function niceLogTicks(fMin: number, fMax: number): number[] {
-  const candidates = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 50, 65, 100, 200];
+  const candidates = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 50, 65, 100, 110];
   const inside = candidates.filter((c) => c >= fMin * 0.98 && c <= fMax * 1.02);
   if (inside.length >= 2) return inside;
   return [fMin, Math.sqrt(fMin * fMax), fMax];
@@ -256,8 +256,83 @@ export function RfPlots({ points, summary, isBalun = false }: PlotsProps) {
   ) => {
     const lSpan = leftLabels.length >= 2 ? leftLabels[leftLabels.length - 1] - leftLabels[0] : 1;
     const rSpan = rightLabels && rightLabels.length >= 2 ? rightLabels[rightLabels.length - 1] - rightLabels[0] : 1;
+    const clampX = (f: number) => Math.max(PAD.l, Math.min(W - PAD.r, xMap(f)));
+    const bands: Array<{ lo: number; hi: number; fill: string; key: string }> = [
+      { lo: 65, hi: 80, fill: "rgba(251,191,36,0.06)", key: "band-65-80" },
+      { lo: 80, hi: 110, fill: "rgba(249,115,22,0.08)", key: "band-80-110" },
+      { lo: 110, hi: fMax, fill: "rgba(248,113,113,0.12)", key: "band-110-plus" },
+    ];
+    const cutoffs: Array<{ f: number; label: string; color: string }> = [
+      { f: 65, label: "65G", color: "rgba(251,191,36,0.55)" },
+      { f: 80, label: "80G", color: "rgba(249,115,22,0.60)" },
+      { f: 110, label: "110G", color: "rgba(248,113,113,0.70)" },
+    ];
+    const nonPassivePts = points.filter((pt) => pt.min_passivity_margin < 0);
     return (
       <g>
+        {/* cluck-validity-bands */}
+        {bands.map((b) => {
+          if (b.hi <= b.lo || fMax <= b.lo || fMin >= b.hi) return null;
+          const x0 = clampX(b.lo);
+          const x1 = clampX(b.hi);
+          if (x1 <= x0) return null;
+          return (
+            <rect
+              key={b.key}
+              x={x0}
+              y={PAD.t}
+              width={x1 - x0}
+              height={H - PAD.t - PAD.b}
+              fill={b.fill}
+              pointerEvents="none"
+            />
+          );
+        })}
+        {cutoffs.map((c) => {
+          if (c.f <= fMin * 1.001 || c.f >= fMax * 0.999) return null;
+          const cx = xMap(c.f);
+          return (
+            <g key={`cut-${c.f}`} pointerEvents="none">
+              <line
+                x1={cx}
+                y1={PAD.t}
+                x2={cx}
+                y2={H - PAD.b}
+                stroke={c.color}
+                strokeWidth="0.9"
+                strokeDasharray="3,3"
+              />
+              <text
+                x={cx + 2}
+                y={PAD.t + 9}
+                fontSize="8"
+                fill={c.color}
+                fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+              >
+                {c.label}
+              </text>
+            </g>
+          );
+        })}
+        {nonPassivePts.map((pt) => {
+          const px = xMap(pt.freq_ghz);
+          return (
+            <g key={`np-${pt.freq_ghz}`} pointerEvents="none">
+              <line
+                x1={px}
+                y1={PAD.t}
+                x2={px}
+                y2={H - PAD.b}
+                stroke="rgba(248,113,113,0.45)"
+                strokeWidth="1"
+                strokeDasharray="2,2"
+              />
+              <circle cx={px} cy={PAD.t + 4} r="2.2" fill="#f87171">
+                <title>{`Non-passive at ${pt.freq_ghz.toFixed(1)} GHz (eig ${pt.min_passivity_margin.toExponential(2)})`}</title>
+              </circle>
+            </g>
+          );
+        })}
         {leftLabels.map((v, i) => (
           <g key={`gl-${i}`}>
             <line x1={PAD.l} y1={mapLeft(v)} x2={W - PAD.r} y2={mapLeft(v)} stroke={GRID_MAJOR} strokeWidth="0.8" />
