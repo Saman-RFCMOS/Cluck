@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { IconDownload, IconPlay, IconSliders, IconStop, IconUpload, IconX } from "./components/Icons";
 import { MeshViewer3D } from "./components/MeshViewer3D";
 import { RfPlots, SmithChart } from "./components/RfPlots";
 import type {
@@ -27,10 +28,10 @@ interface RuntimeProbe {
 }
 
 const BENCHMARKS: Array<{ id: BenchmarkName; label: string; hint: string }> = [
-  { id: "ind2t", label: "ind2t", hint: "2T Spiral (SRF)" },
-  { id: "ind1t", label: "ind1t", hint: "1T Octagonal" },
-  { id: "txline", label: "txline", hint: "Shorted U-Stub" },
-  { id: "bar", label: "bar", hint: "200 µm Bar" },
+  { id: "ind2t", label: "ind2t", hint: "2-turn spiral with SRF" },
+  { id: "ind1t", label: "ind1t", hint: "1-turn octagonal inductor" },
+  { id: "txline", label: "txline", hint: "Shorted U-stub" },
+  { id: "bar", label: "bar", hint: "200 µm straight bar" },
 ];
 
 function detectWasmSimd(): boolean {
@@ -100,13 +101,15 @@ export function App() {
   const lutBytesRef = useRef<ArrayBuffer | null>(null);
   const customGdsRef = useRef<{ label: string; bytes: ArrayBuffer } | null>(null);
   const autoStartedRef = useRef(false);
+  const statsRef = useRef<MeshStats | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [workerReady, setWorkerReady] = useState(false);
-  const [backend, setBackend] = useState("initializing…");
+  const [hasLut, setHasLut] = useState(false);
+  const [backend, setBackend] = useState("initializing");
   const [lutInfo, setLutInfo] = useState<LutInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Controls
   const [sourceMode, setSourceMode] = useState<"benchmark" | "gds">("benchmark");
   const [benchmark, setBenchmark] = useState<BenchmarkName>("ind2t");
   const [gdsFileName, setGdsFileName] = useState<string | null>(null);
@@ -126,7 +129,6 @@ export function App() {
   const [z0Ohm, setZ0Ohm] = useState(50);
   const [tsFmt, setTsFmt] = useState<TouchstoneFmt>("ri");
 
-  // Solver outputs
   const [stats, setStats] = useState<MeshStats | null>(null);
   const [geometry, setGeometry] = useState<MeshGeometry | null>(null);
   const [livePoints, setLivePoints] = useState<PointExport[]>([]);
@@ -135,12 +137,9 @@ export function App() {
   const [progress, setProgress] = useState({ done: 0, total: 0, elapsedMs: 0 });
   const [lastElapsedMs, setLastElapsedMs] = useState<number | null>(null);
 
-  // Diagnostics
   const [showDiag, setShowDiag] = useState(false);
   const [probe, setProbe] = useState<RuntimeProbe | null>(null);
 
-  const pendingExportRef = useRef<TouchstoneFmt | null>(null);
-  const statsRef = useRef<MeshStats | null>(null);
   const pendingAfterMeshRef = useRef<null | {
     fStartHz: number;
     fStopHz: number;
@@ -232,9 +231,7 @@ export function App() {
             const cur = statsRef.current;
             const np = cur?.n_ports ?? 2;
             const label = cur?.label || "cluck";
-            const ext = `s${np}p`;
-            downloadBlob(`${label}.${ext}`, msg.content, "text/plain;charset=utf-8");
-            pendingExportRef.current = null;
+            downloadBlob(`${label}.s${np}p`, msg.content, "text/plain;charset=utf-8");
             break;
           }
           case "error": {
@@ -257,18 +254,17 @@ export function App() {
     []
   );
 
-  // Initial fetch of CLKG v1 LUT + runtime diagnostics probe
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      let webGpu = "unavailable (WASM CPU fallback)";
+      let webGpu = "unavailable (CPU fallback)";
       const nav = navigator as Navigator & {
         gpu?: { requestAdapter: () => Promise<{ name?: string } | null> };
       };
       if (nav.gpu) {
         try {
           const adapter = await nav.gpu.requestAdapter();
-          webGpu = adapter ? "available (f64 CPU used for conditioning)" : "no adapter";
+          webGpu = adapter ? "available (f64 CPU active)" : "no adapter";
         } catch {
           webGpu = "blocked";
         }
@@ -296,11 +292,12 @@ export function App() {
         lutStatus = String(e);
         if (!cancelled) {
           setGreensMode("homogeneous");
-          setError(`Could not load sg13g2_greens_v1.bin (${String(e)}); falling back to homogeneous εr=4.1.`);
+          setError(`Could not load sg13g2_greens_v1.bin (${String(e)}); using homogeneous εr = 4.1.`);
         }
       }
 
       if (cancelled) return;
+      setHasLut(lutBytes !== null);
       setProbe({
         crossOriginIsolated: window.crossOriginIsolated,
         sharedArrayBuffer: typeof SharedArrayBuffer !== "undefined",
@@ -339,8 +336,7 @@ export function App() {
       cancelled = true;
       workerRef.current?.terminate();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [spawnWorker]);
 
   const handleLoadBenchmark = (name: BenchmarkName, autoRun = true) => {
     setSourceMode("benchmark");
@@ -381,20 +377,17 @@ export function App() {
     setSourceMode("gds");
     setError(null);
     if (!workerReady || running) return;
-    postToWorker(
-      {
-        type: "loadGds",
-        id: reqIdRef.current++,
-        label: file.name,
-        bytes: buf.slice(0),
-        topCell: topCell.trim() || null,
-        substrateUm,
-        quality,
-        maxCellUm: Math.max(2, maxCellUm),
-        fMaxHz: Math.max(fStopGhz, 1) * 1e9,
-      },
-      []
-    );
+    postToWorker({
+      type: "loadGds",
+      id: reqIdRef.current++,
+      label: file.name,
+      bytes: buf.slice(0),
+      topCell: topCell.trim() || null,
+      substrateUm,
+      quality,
+      maxCellUm: Math.max(2, maxCellUm),
+      fMaxHz: Math.max(fStopGhz, 1) * 1e9,
+    });
   };
 
   const handleRunSweep = () => {
@@ -405,7 +398,6 @@ export function App() {
     }
     setError(null);
 
-    // Ensure current greens, stackup, and mesh settings are applied before sweeping
     const sweepPayload = {
       fStartHz: fStartGhz * 1e9,
       fStopHz: fStopGhz * 1e9,
@@ -481,12 +473,6 @@ export function App() {
     });
   };
 
-  const handleDownloadTouchstone = () => {
-    if (!sweepResult) return;
-    pendingExportRef.current = tsFmt;
-    postToWorker({ type: "exportTouchstone", id: reqIdRef.current++, format: tsFmt });
-  };
-
   const activePoints = sweepResult ? sweepResult.points : livePoints;
   const displaySummary = sweepResult ? sweepResult.summary : computePartialSummary(livePoints);
   const pct = progress.total > 0 ? Math.min(100, (progress.done / progress.total) * 100) : 0;
@@ -497,24 +483,33 @@ export function App() {
         ? progress.elapsedMs / progress.done
         : null;
 
+  const shortBackend = backend.includes("wasm") ? "wasm-cpu-f64" : backend;
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
           <h1>Cluck</h1>
-          <span className="tag">2.5D Stratified PEEC · IHP SG13G2 Browser EM Extractor</span>
+          <span className="brand-meta">2.5D stratified PEEC · IHP SG13G2</span>
         </div>
-        <div className="status-pills">
-          <span className={`pill ${lutInfo && greensMode === "stratified" ? "ok" : "warn"}`}>
+        <div className="topbar-right">
+          <span className="status-item" title={lutInfo ? `CLKG v1, ${lutInfo.n_z} z-planes, PEC bottom` : "Homogeneous dielectric"}>
+            <i className={`status-dot ${greensMode === "stratified" && lutInfo ? "ok" : "warn"}`} />
             {greensMode === "stratified" && lutInfo
-              ? `CLKG v1 · ${lutInfo.n_z}z · PEC`
-              : `Homogeneous εr=${epsRHomog.toFixed(1)}`}
+              ? `CLKG v1 · ${lutInfo.n_z}z`
+              : `Homog εr=${epsRHomog.toFixed(1)}`}
           </span>
-          <span className={`pill ${workerReady ? "ok" : "warn"}`}>
-            {workerReady ? backend : "loading wasm…"}
+          <span className="status-item" title={backend}>
+            <i className={`status-dot ${workerReady ? "ok" : "warn"}`} />
+            {workerReady ? shortBackend : "loading wasm"}
           </span>
-          <button type="button" className="btn-ghost" onClick={() => setShowDiag((v) => !v)}>
-            {showDiag ? "Hide Diagnostics" : "Diagnostics"}
+          <button
+            type="button"
+            className={`btn-ghost ${showDiag ? "active" : ""}`}
+            onClick={() => setShowDiag((v) => !v)}
+          >
+            <IconSliders size={13} />
+            <span>Diagnostics</span>
           </button>
         </div>
       </header>
@@ -527,8 +522,8 @@ export function App() {
 
       <div className="layout">
         <aside className="sidebar">
-          <section className="panel">
-            <h2>Geometry Source</h2>
+          <section className="rail-section">
+            <h2 className="section-label">Geometry</h2>
             <div className="bench-grid">
               {BENCHMARKS.map((b) => (
                 <button
@@ -539,12 +534,24 @@ export function App() {
                   onClick={() => handleLoadBenchmark(b.id, true)}
                   title={b.hint}
                 >
-                  {b.label}
+                  <span>{b.label}</span>
                 </button>
               ))}
             </div>
 
-            <div
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".gds,.gds2,.gdsii"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleGdsFile(f);
+                e.currentTarget.value = "";
+              }}
+            />
+            <button
+              type="button"
               className={`dropzone ${dragActive ? "drag" : ""}`}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -557,33 +564,29 @@ export function App() {
                 const f = e.dataTransfer.files?.[0];
                 if (f) void handleGdsFile(f);
               }}
-              onClick={() => document.getElementById("gds-upload-input")?.click()}
+              onClick={() => fileInputRef.current?.click()}
             >
-              <input
-                id="gds-upload-input"
-                type="file"
-                accept=".gds,.gds2,.gdsii"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleGdsFile(f);
-                  e.currentTarget.value = "";
-                }}
-              />
-              {gdsFileName && sourceMode === "gds"
-                ? `Loaded: ${gdsFileName}`
-                : "Drop .gds / .gds2 or click to upload"}
-            </div>
+              <IconUpload size={14} />
+              <span className="dropzone-label">
+                {gdsFileName && sourceMode === "gds" ? gdsFileName : "Upload .gds / .gds2"}
+              </span>
+            </button>
 
             {sourceMode === "gds" && (
-              <div className="field-row" style={{ marginTop: 8, marginBottom: 0 }}>
-                <div className="field" style={{ marginBottom: 0 }}>
-                  <label>Top Cell (opt.)</label>
-                  <input value={topCell} onChange={(e) => setTopCell(e.target.value)} placeholder="auto" />
-                </div>
-                <div className="field" style={{ marginBottom: 0 }}>
-                  <label>Max Cell [µm]</label>
+              <div className="field-row" style={{ marginTop: 12 }}>
+                <div className="field">
+                  <label htmlFor="top-cell">Top cell</label>
                   <input
+                    id="top-cell"
+                    value={topCell}
+                    onChange={(e) => setTopCell(e.target.value)}
+                    placeholder="auto"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="max-cell">Max cell [µm]</label>
+                  <input
+                    id="max-cell"
                     type="number"
                     min={2}
                     max={150}
@@ -596,16 +599,16 @@ export function App() {
             )}
           </section>
 
-          <section className="panel">
-            <h2>Stackup &amp; Kernel</h2>
+          <section className="rail-section">
+            <h2 className="section-label">Stackup &amp; kernel</h2>
             <div className="seg">
               <button
                 type="button"
                 className={greensMode === "stratified" ? "active" : ""}
-                disabled={!lutBytesRef.current}
+                disabled={!hasLut}
                 onClick={() => setGreensMode("stratified")}
               >
-                Stratified CLKG
+                Stratified
               </button>
               <button
                 type="button"
@@ -618,15 +621,15 @@ export function App() {
 
             <div className="field-row">
               <div className="field">
-                <label>Si Bulk [µm]</label>
-                <select value={substrateUm} onChange={(e) => setSubstrateUm(Number(e.target.value))}>
-                  <option value={300}>300 µm</option>
-                  <option value={200}>200 µm</option>
+                <label htmlFor="sub-h">Si bulk [µm]</label>
+                <select id="sub-h" value={substrateUm} onChange={(e) => setSubstrateUm(Number(e.target.value))}>
+                  <option value={300}>300</option>
+                  <option value={200}>200</option>
                 </select>
               </div>
               <div className="field">
-                <label>Mesh Quality</label>
-                <select value={quality} onChange={(e) => setQuality(e.target.value as MeshQuality)}>
+                <label htmlFor="mesh-q">Mesh preset</label>
+                <select id="mesh-q" value={quality} onChange={(e) => setQuality(e.target.value as MeshQuality)}>
                   <option value="interactive">interactive</option>
                   <option value="uniform">uniform</option>
                   <option value="signoff">signoff</option>
@@ -636,8 +639,9 @@ export function App() {
 
             {greensMode === "homogeneous" && (
               <div className="field">
-                <label>Relative Permittivity (εr)</label>
+                <label htmlFor="eps-r">Relative permittivity (εr)</label>
                 <input
+                  id="eps-r"
                   type="number"
                   step={0.1}
                   min={1}
@@ -649,12 +653,13 @@ export function App() {
             )}
           </section>
 
-          <section className="panel">
-            <h2>Frequency Sweep</h2>
+          <section className="rail-section">
+            <h2 className="section-label">Frequency sweep</h2>
             <div className="field-row">
               <div className="field">
-                <label>f_start [GHz]</label>
+                <label htmlFor="f-start">Start [GHz]</label>
                 <input
+                  id="f-start"
                   type="number"
                   step={0.1}
                   min={0.01}
@@ -663,8 +668,9 @@ export function App() {
                 />
               </div>
               <div className="field">
-                <label>f_stop [GHz]</label>
+                <label htmlFor="f-stop">Stop [GHz]</label>
                 <input
+                  id="f-stop"
                   type="number"
                   step={1}
                   min={0.05}
@@ -676,8 +682,9 @@ export function App() {
 
             <div className="field-row">
               <div className="field">
-                <label>Points</label>
+                <label htmlFor="pts-count">Points</label>
                 <input
+                  id="pts-count"
                   type="number"
                   min={1}
                   max={81}
@@ -686,8 +693,9 @@ export function App() {
                 />
               </div>
               <div className="field">
-                <label>Ref Z₀ [Ω]</label>
+                <label htmlFor="z0-ohm">Z₀ [Ω]</label>
                 <input
+                  id="z0-ohm"
                   type="number"
                   min={1}
                   max={500}
@@ -699,7 +707,7 @@ export function App() {
 
             <div className="seg">
               <button type="button" className={logSpaced ? "active" : ""} onClick={() => setLogSpaced(true)}>
-                Log Spacing
+                Log
               </button>
               <button type="button" className={!logSpaced ? "active" : ""} onClick={() => setLogSpaced(false)}>
                 Linear
@@ -708,28 +716,36 @@ export function App() {
 
             {running ? (
               <button type="button" className="btn-danger" onClick={handleCancel}>
-                Cancel ({progress.done}/{progress.total})
+                <IconStop size={13} />
+                <span>Cancel ({progress.done}/{progress.total})</span>
               </button>
             ) : (
               <button type="button" className="btn-primary" disabled={!workerReady} onClick={handleRunSweep}>
-                Run Sweep
+                <IconPlay size={13} />
+                <span>Run sweep</span>
               </button>
             )}
           </section>
 
-          <section className="panel">
-            <h2>Exports</h2>
+          <section className="rail-section">
+            <h2 className="section-label">Exports</h2>
             <div className="seg">
               <button type="button" className={tsFmt === "ri" ? "active" : ""} onClick={() => setTsFmt("ri")}>
-                Touchstone RI
+                RI
               </button>
               <button type="button" className={tsFmt === "ma" ? "active" : ""} onClick={() => setTsFmt("ma")}>
-                Touchstone MA
+                MA
               </button>
             </div>
             <div className="export-row">
-              <button type="button" className="btn-secondary" disabled={!sweepResult} onClick={handleDownloadTouchstone}>
-                .s{stats?.n_ports ?? 2}p
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!sweepResult}
+                onClick={() => postToWorker({ type: "exportTouchstone", id: reqIdRef.current++, format: tsFmt })}
+              >
+                <IconDownload size={13} />
+                <span>.s{stats?.n_ports ?? 2}p</span>
               </button>
               <button
                 type="button"
@@ -740,17 +756,17 @@ export function App() {
                   downloadBlob(`${sweepResult.label}.csv`, sweepResult.csv, "text/csv;charset=utf-8")
                 }
               >
-                .csv
+                <IconDownload size={13} />
+                <span>.csv</span>
               </button>
               <button
                 type="button"
                 className="btn-secondary"
                 disabled={!workerReady || sourceMode !== "benchmark"}
-                onClick={() =>
-                  postToWorker({ type: "benchmarkGds", id: reqIdRef.current++, name: benchmark })
-                }
+                onClick={() => postToWorker({ type: "benchmarkGds", id: reqIdRef.current++, name: benchmark })}
               >
-                .gds
+                <IconDownload size={13} />
+                <span>.gds</span>
               </button>
             </div>
           </section>
@@ -758,10 +774,11 @@ export function App() {
 
         <main className="main-col">
           {error && (
-            <div className="error-banner">
+            <div className="error-banner" role="alert">
               <span>{error}</span>
               <button type="button" className="btn-ghost" onClick={() => setError(null)}>
-                Dismiss
+                <IconX size={12} />
+                <span>Dismiss</span>
               </button>
             </div>
           )}
@@ -769,17 +786,17 @@ export function App() {
           {showDiag && (
             <section className="card">
               <div className="card-head">
-                <span className="card-title">Browser Compute &amp; Asset Diagnostics</span>
+                <span className="card-title">Runtime diagnostics</span>
               </div>
               <div className="diag-grid mono">
-                <div className="diag-item"><span>COOP/COEP Isolated</span><span>{probe ? String(probe.crossOriginIsolated) : "…"}</span></div>
+                <div className="diag-item"><span>COOP/COEP isolation</span><span>{probe ? String(probe.crossOriginIsolated) : "…"}</span></div>
                 <div className="diag-item"><span>SharedArrayBuffer</span><span>{probe ? String(probe.sharedArrayBuffer) : "…"}</span></div>
                 <div className="diag-item"><span>WASM SIMD128</span><span>{probe ? String(probe.wasmSimd) : "…"}</span></div>
                 <div className="diag-item"><span>WebGPU</span><span>{probe ? probe.webGpu : "…"}</span></div>
-                <div className="diag-item"><span>CPU Cores</span><span>{probe ? probe.cores : "…"}</span></div>
+                <div className="diag-item"><span>CPU cores</span><span>{probe ? probe.cores : "…"}</span></div>
                 <div className="diag-item"><span>SG13G2_300um.xml</span><span>{probe ? probe.stackupStatus : "…"}</span></div>
                 <div className="diag-item"><span>sg13g2_greens_v1.bin</span><span>{probe ? probe.lutStatus : "…"}</span></div>
-                <div className="diag-item"><span>Solver Backend</span><span>{backend}</span></div>
+                <div className="diag-item"><span>Backend</span><span>{backend}</span></div>
               </div>
             </section>
           )}
@@ -788,14 +805,24 @@ export function App() {
             <div className="kpi">
               <div className="kpi-label">R_dc</div>
               <div className="kpi-value">
-                {displaySummary?.r_dc_ohm != null ? `${displaySummary.r_dc_ohm.toFixed(4)} Ω` : "—"}
+                {displaySummary?.r_dc_ohm != null ? (
+                  <>
+                    {displaySummary.r_dc_ohm.toFixed(4)}
+                    <span className="kpi-unit">Ω</span>
+                  </>
+                ) : "—"}
               </div>
-              <div className="kpi-sub">DC 2-port</div>
+              <div className="kpi-sub">2-port DC</div>
             </div>
             <div className="kpi">
               <div className="kpi-label">L_low</div>
               <div className="kpi-value">
-                {displaySummary?.l_low_nh != null ? `${displaySummary.l_low_nh.toFixed(4)} nH` : "—"}
+                {displaySummary?.l_low_nh != null ? (
+                  <>
+                    {displaySummary.l_low_nh.toFixed(4)}
+                    <span className="kpi-unit">nH</span>
+                  </>
+                ) : "—"}
               </div>
               <div className="kpi-sub">f_start diff</div>
             </div>
@@ -811,31 +838,44 @@ export function App() {
             <div className="kpi">
               <div className="kpi-label">SRF</div>
               <div className="kpi-value">
-                {displaySummary?.srf_ghz != null
-                  ? `${displaySummary.srf_ghz.toFixed(2)} GHz`
-                  : activePoints.length > 0
-                    ? `> ${activePoints[activePoints.length - 1].freq_ghz.toFixed(0)} GHz`
-                    : "—"}
+                {displaySummary?.srf_ghz != null ? (
+                  <>
+                    {displaySummary.srf_ghz.toFixed(2)}
+                    <span className="kpi-unit">GHz</span>
+                  </>
+                ) : activePoints.length > 0 ? (
+                  <>
+                    &gt;{activePoints[activePoints.length - 1].freq_ghz.toFixed(0)}
+                    <span className="kpi-unit">GHz</span>
+                  </>
+                ) : "—"}
               </div>
               <div className="kpi-sub">Im(Z_diff) = 0</div>
             </div>
             <div className="kpi">
-              <div className="kpi-label">Reciprocity Err</div>
+              <div className="kpi-label">Reciprocity err</div>
               <div className="kpi-value">
                 {displaySummary ? displaySummary.max_reciprocity_err.toExponential(2) : "—"}
               </div>
               <div className="kpi-sub">max |Sᵢⱼ − Sⱼᵢ|</div>
             </div>
             <div className="kpi">
-              <div className="kpi-label">Passivity Min</div>
+              <div className="kpi-label">Passivity margin</div>
               <div className="kpi-value">
                 {displaySummary ? displaySummary.min_passivity_margin.toExponential(2) : "—"}
               </div>
               <div className="kpi-sub">min(1 − Σ|S|²)</div>
             </div>
             <div className="kpi">
-              <div className="kpi-label">Speed</div>
-              <div className="kpi-value">{msPerPt !== null ? `${msPerPt.toFixed(0)} ms/pt` : "—"}</div>
+              <div className="kpi-label">Solve time</div>
+              <div className="kpi-value">
+                {msPerPt !== null ? (
+                  <>
+                    {msPerPt.toFixed(0)}
+                    <span className="kpi-unit">ms/pt</span>
+                  </>
+                ) : "—"}
+              </div>
               <div className="kpi-sub">
                 {running
                   ? `${progress.done}/${progress.total} pts`
@@ -855,11 +895,11 @@ export function App() {
 
           <section className="card">
             <div className="card-head">
-              <div>
-                <span className="card-title">Sweep Results</span>
+              <div className="card-heading">
+                <span className="card-title">Sweep data</span>
                 <span className="card-sub">
                   {activePoints.length} point{activePoints.length === 1 ? "" : "s"}
-                  {running ? " (streaming…)" : ""}
+                  {running ? " · streaming" : ""}
                 </span>
               </div>
             </div>
@@ -873,8 +913,8 @@ export function App() {
                     <th>Q_diff</th>
                     <th>S11 [dB]</th>
                     <th>S21 [dB]</th>
-                    <th>RecipErr</th>
-                    <th>PassivMin</th>
+                    <th>Recip err</th>
+                    <th>Passiv min</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -892,8 +932,8 @@ export function App() {
                   ))}
                   {activePoints.length === 0 && (
                     <tr>
-                      <td colSpan={8} style={{ textAlign: "center", color: "#64748b", padding: "18px" }}>
-                        Waiting for sweep points…
+                      <td colSpan={8} className="table-empty">
+                        No sweep points yet.
                       </td>
                     </tr>
                   )}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { IconReset } from "./Icons";
 import type { MeshGeometry, MeshStats } from "../types";
 
 interface Props {
@@ -46,8 +47,8 @@ function dot(a: Vec3, b: Vec3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-function shadeHex(rgb: [number, number, number], intensity: number, alpha = 1): string {
-  const k = Math.max(0.32, Math.min(1.18, intensity));
+function shadeRgb(rgb: [number, number, number], intensity: number, alpha = 1): string {
+  const k = Math.max(0.38, Math.min(1.12, intensity));
   const r = Math.round(Math.min(255, rgb[0] * k));
   const g = Math.round(Math.min(255, rgb[1] * k));
   const b = Math.round(Math.min(255, rgb[2] * k));
@@ -57,7 +58,7 @@ function shadeHex(rgb: [number, number, number], intensity: number, alpha = 1): 
 export function MeshViewer3D({ geometry, stats }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [size, setSize] = useState({ w: 560, h: 360 });
+  const [size, setSize] = useState({ w: 560, h: 368 });
 
   const [yaw, setYaw] = useState(-0.62);
   const [pitch, setPitch] = useState(0.58);
@@ -91,14 +92,13 @@ export function MeshViewer3D({ geometry, stats }: Props) {
     return () => ro.disconnect();
   }, []);
 
-  // Attach native non-passive wheel listener so preventDefault() blocks page scroll.
+  // Native non-passive wheel listener so preventDefault() blocks page scroll.
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      // Normalize deltaMode (0 = pixels, 1 = lines, 2 = pages)
       const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
       const dy = Math.max(-180, Math.min(180, e.deltaY * scale));
       const factor = Math.exp(-dy * 0.00105);
@@ -118,7 +118,6 @@ export function MeshViewer3D({ geometry, stats }: Props) {
     const cz = 0.5 * (z0 + z1);
     const span = Math.max(10, x1 - x0, y1 - y0, (z1 - z0) * 2);
 
-    // Derive dynamic metal-layer split from actual non-via filament z centroids
     let zMinH = Infinity;
     let zMaxH = -Infinity;
     const f = geometry.filaments;
@@ -151,27 +150,14 @@ export function MeshViewer3D({ geometry, stats }: Props) {
     if (!ctx) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, size.w, size.h);
-
-    // Subtle radial backdrop
-    const bg = ctx.createRadialGradient(
-      size.w * 0.5,
-      size.h * 0.45,
-      20,
-      size.w * 0.5,
-      size.h * 0.5,
-      Math.max(size.w, size.h) * 0.72
-    );
-    bg.addColorStop(0, "#121b33");
-    bg.addColorStop(1, "#090d18");
-    ctx.fillStyle = bg;
+    ctx.fillStyle = "#0e0f12";
     ctx.fillRect(0, 0, size.w, size.h);
 
     if (!geometry || !stats) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = "#6c727a";
+      ctx.font = "12px ui-sans-serif, -apple-system, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("Load a benchmark or GDS-II layout to inspect the 3D PEEC mesh.", size.w / 2, size.h / 2);
+      ctx.fillText("Load a benchmark or GDS-II file to inspect the 3D mesh", size.w / 2, size.h / 2);
       return;
     }
 
@@ -190,7 +176,6 @@ export function MeshViewer3D({ geometry, stats }: Props) {
       const x = wx - cx;
       const y = wy - cy;
       const z = (wz - cz) * zExag;
-      // Rotate around vertical Z (yaw), then tilt (pitch)
       const rx = x * cosY - y * sinY;
       const ry = x * sinY + y * cosY;
       const ryy = ry * sinP + z * cosP;
@@ -202,14 +187,14 @@ export function MeshViewer3D({ geometry, stats }: Props) {
     const lightDir = normalize({ x: -0.45, y: -0.55, z: 0.75 });
     const items: DrawItem[] = [];
 
-    // Reference substrate datum grid at zmin
+    // Reference substrate datum grid
     const [bx0, by0, bz0, bx1, by1] = stats.bbox_um;
     const pad = span * 0.08;
     const gx0 = bx0 - pad;
     const gx1 = bx1 + pad;
     const gy0 = by0 - pad;
     const gy1 = by1 + pad;
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.055)";
     ctx.lineWidth = 1;
     const gridN = 6;
     for (let i = 0; i <= gridN; i++) {
@@ -230,7 +215,7 @@ export function MeshViewer3D({ geometry, stats }: Props) {
       ctx.stroke();
     }
 
-    // Filaments as 3D oriented boxes
+    // Filaments as oriented 3D prisms
     const f = geometry.filaments;
     if (showFilaments || showVias) {
       for (let i = 0; i < f.length; i += 13) {
@@ -264,14 +249,14 @@ export function MeshViewer3D({ geometry, stats }: Props) {
         let rgb: [number, number, number];
         let strokeColor: string;
         if (isVia) {
-          rgb = [250, 204, 21]; // Gold via pillar
-          strokeColor = "rgba(254,240,138,0.45)";
+          rgb = [214, 190, 118]; // Brass via
+          strokeColor = "rgba(232,216,164,0.42)";
         } else if (center.z >= zMid) {
-          rgb = [245, 158, 11]; // TopMetal2 amber/copper
-          strokeColor = "rgba(253,230,138,0.22)";
+          rgb = [217, 138, 43]; // Top metal copper
+          strokeColor = "rgba(244,194,132,0.22)";
         } else {
-          rgb = [56, 189, 248]; // TopMetal1 cyan/blue
-          strokeColor = "rgba(186,230,253,0.32)";
+          rgb = [94, 163, 184]; // Lower metal slate-cyan
+          strokeColor = "rgba(156,204,218,0.28)";
         }
 
         for (const [a, b, c, d] of BOX_FACES) {
@@ -286,7 +271,7 @@ export function MeshViewer3D({ geometry, stats }: Props) {
             z: corners[d].z - corners[a].z,
           };
           const n = normalize(cross(e1, e2));
-          const shade = 0.55 + 0.45 * Math.abs(dot(n, lightDir));
+          const shade = 0.56 + 0.44 * Math.abs(dot(n, lightDir));
           const depth = 0.25 * (proj[a][2] + proj[b][2] + proj[c][2] + proj[d][2]);
           items.push({
             depth,
@@ -296,15 +281,15 @@ export function MeshViewer3D({ geometry, stats }: Props) {
               [proj[c][0], proj[c][1]],
               [proj[d][0], proj[d][1]],
             ],
-            fill: shadeHex(rgb, shade, isVia ? 0.92 : 0.88),
+            fill: shadeRgb(rgb, shade, isVia ? 0.94 : 0.9),
             stroke: strokeColor,
-            lineWidth: 0.65,
+            lineWidth: 0.6,
           });
         }
       }
     }
 
-    // Charge panels as translucent oriented quads
+    // Surface charge panels
     const p = geometry.panels;
     if (showPanels || showSidewalls) {
       for (let i = 0; i < p.length; i += 12) {
@@ -326,7 +311,7 @@ export function MeshViewer3D({ geometry, stats }: Props) {
         ];
 
         const n = normalize(cross(u, v));
-        const shade = 0.6 + 0.4 * Math.abs(dot(n, lightDir));
+        const shade = 0.62 + 0.38 * Math.abs(dot(n, lightDir));
         const depth = 0.25 * (q[0][2] + q[1][2] + q[2][2] + q[3][2]) - 0.05;
         items.push({
           depth,
@@ -337,15 +322,14 @@ export function MeshViewer3D({ geometry, stats }: Props) {
             [q[3][0], q[3][1]],
           ],
           fill: isWall
-            ? shadeHex([244, 114, 182], shade, 0.28)
-            : shadeHex([45, 212, 191], shade, 0.14),
-          stroke: isWall ? "rgba(244,114,182,0.58)" : "rgba(45,212,191,0.42)",
-          lineWidth: isWall ? 0.8 : 0.65,
+            ? shadeRgb([194, 112, 130], shade, 0.26)
+            : shadeRgb([107, 168, 152], shade, 0.14),
+          stroke: isWall ? "rgba(194,112,130,0.52)" : "rgba(107,168,152,0.38)",
+          lineWidth: isWall ? 0.75 : 0.6,
         });
       }
     }
 
-    // Painter's algorithm (far to near)
     items.sort((a, b) => b.depth - a.depth);
     for (const item of items) {
       ctx.beginPath();
@@ -361,14 +345,14 @@ export function MeshViewer3D({ geometry, stats }: Props) {
       ctx.stroke();
     }
 
-    // Corner orientation triad
-    const triX = 42;
-    const triY = size.h - 38;
-    const triLen = 22;
+    // Orientation triad
+    const triX = 36;
+    const triY = size.h - 32;
+    const triLen = 20;
     const axes: Array<{ label: string; v: Vec3; color: string }> = [
-      { label: "X", v: { x: 1, y: 0, z: 0 }, color: "#f87171" },
-      { label: "Y", v: { x: 0, y: 1, z: 0 }, color: "#4ade80" },
-      { label: "Z", v: { x: 0, y: 0, z: 1 }, color: "#38bdf8" },
+      { label: "X", v: { x: 1, y: 0, z: 0 }, color: "#c97a7a" },
+      { label: "Y", v: { x: 0, y: 1, z: 0 }, color: "#79ad8a" },
+      { label: "Z", v: { x: 0, y: 0, z: 1 }, color: "#6c9dc2" },
     ];
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "center";
@@ -380,37 +364,31 @@ export function MeshViewer3D({ geometry, stats }: Props) {
       const ex = triX + rx * triLen;
       const ey = triY - ryy * triLen;
       ctx.strokeStyle = ax.color;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(triX, triY);
       ctx.lineTo(ex, ey);
       ctx.stroke();
       ctx.fillStyle = ax.color;
-      ctx.fillText(ax.label, triX + rx * (triLen + 10), triY - ryy * (triLen + 10));
+      ctx.fillText(ax.label, triX + rx * (triLen + 9), triY - ryy * (triLen + 9));
     }
 
-    // Scale hint overlay
     const bx = bx1 - bx0;
     const by = by1 - by0;
-    ctx.fillStyle = "rgba(148,163,184,0.85)";
+    ctx.fillStyle = "#6c727a";
     ctx.textAlign = "right";
     ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(
-      `Span ${bx.toFixed(0)} × ${by.toFixed(0)} µm · Z ×${zExag}`,
-      size.w - 12,
-      size.h - 14
-    );
+    ctx.fillText(`${bx.toFixed(0)} × ${by.toFixed(0)} µm · Z ×${zExag}`, size.w - 12, size.h - 14);
   }, [geometry, stats, sceneMeta, size, yaw, pitch, zoom, panX, panY, zExag, showFilaments, showVias, showPanels, showSidewalls]);
 
   return (
-    <div className="card viewer-card">
+    <div className="card">
       <div className="card-head">
-        <div>
-          <span className="card-title">3D PEEC Mesh</span>
+        <div className="card-heading">
+          <span className="card-title">3D PEEC mesh</span>
           {stats && (
             <span className="card-sub">
-              {stats.label} · {stats.n_filaments}F / {stats.n_panels}P / {stats.n_nodes}N (dim{" "}
-              {stats.system_dim})
+              {stats.label} · {stats.n_filaments}F / {stats.n_panels}P / {stats.system_dim}D
             </span>
           )}
         </div>
@@ -443,7 +421,8 @@ export function MeshViewer3D({ geometry, stats }: Props) {
             />
           </label>
           <button type="button" className="btn-ghost" onClick={resetView}>
-            Reset
+            <IconReset size={12} />
+            <span>Reset</span>
           </button>
         </div>
       </div>
@@ -481,14 +460,17 @@ export function MeshViewer3D({ geometry, stats }: Props) {
         }}
       >
         <canvas ref={canvasRef} className="viewer-canvas" />
+      </div>
+
+      <div className="viewer-footer">
         <div className="viewer-legend">
-          <span><i style={{ background: "#f59e0b" }} /> Top Metal</span>
-          <span><i style={{ background: "#38bdf8" }} /> Lower Metal</span>
-          <span><i style={{ background: "#facc15" }} /> Via</span>
-          <span><i style={{ background: "#2dd4bf" }} /> Panel</span>
-          <span><i style={{ background: "#f472b6" }} /> TM2 Sidewall</span>
-          <span className="hint">Drag: orbit · Shift/Right: pan · Wheel: zoom</span>
+          <span><i style={{ background: "#d98a2b" }} />Top metal</span>
+          <span><i style={{ background: "#5ea3b8" }} />Lower metal</span>
+          <span><i style={{ background: "#d6be76" }} />Via</span>
+          <span><i style={{ background: "#6ba898" }} />Panel</span>
+          <span><i style={{ background: "#c27082" }} />Sidewall</span>
         </div>
+        <span>Drag: orbit · Shift/right: pan · Wheel: zoom</span>
       </div>
     </div>
   );
