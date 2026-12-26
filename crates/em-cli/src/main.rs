@@ -1,5 +1,6 @@
 use em_cli::args::{parse_args, usage, BenchmarkArgs, Command, GenGdsArgs, SolveArgs};
 use em_cli::benchmarks::build_benchmark_gds;
+use em_common::{extract_balun_metrics, extract_ind_ct_metrics, extract_transformer_metrics};
 use em_cli::export::{
     build_freq_grid, format_console_table, summarize_sweep, write_csv,
 };
@@ -32,7 +33,7 @@ struct RunRequest<'a> {
     check_physics: bool,
 }
 
-fn load_greens(lut_path: Option<&Path>, homogeneous_eps_r: Option<f64>) -> Result<(GreensModel, String), String> {
+fn load_greens(lut_path: Option<&Path>, homogeneous_eps_r: Option<f64>, substrate_um: f64) -> Result<(GreensModel, String), String> {
     if let Some(eps_r) = homogeneous_eps_r {
         return Ok((
             GreensModel::Homogeneous { eps_r },
@@ -40,6 +41,19 @@ fn load_greens(lut_path: Option<&Path>, homogeneous_eps_r: Option<f64>) -> Resul
         ));
     }
     let path = lut_path.ok_or_else(|| "specify either --lut <path> or --homogeneous <eps_r>".to_string())?;
+    if (substrate_um - 300.0).abs() > 0.5 {
+        let is_bundled = path.file_name().and_then(|n| n.to_str()) == Some("sg13g2_greens_v1.bin");
+        if is_bundled {
+            return Err(format!(
+                "bundled CLKG v1 LUT ({}) is baked for 300 um bulk (no substrate height in v1 header); use --homogeneous <eps_r> or a matching --lut for {:.0} um",
+                path.display(), substrate_um
+            ));
+        }
+        eprintln!(
+            "warning: CLKG v1 header does not record substrate thickness; verify {} matches {:.0} um bulk",
+            path.display(), substrate_um
+        );
+    }
     let lut = GreensLut::from_file(path)
         .map_err(|e| format!("failed to load Green's LUT {}: {e}", path.display()))?;
     let desc = format!(
@@ -142,6 +156,69 @@ fn run_single(req: &RunRequest<'_>) -> Result<(), String> {
         solve_ms / req.freqs_hz.len().max(1) as f64
     );
 
+    // Multi-port RF summary for 3-port center-tapped inductors and 4-port transformers / baluns
+    if let Some(first) = results.first() {
+        if first.n_ports == 3 {
+            let mut best_q = 0.0_f64;
+            let mut best_fq = 0.0_f64;
+            let mut max_sym = 0.0_f64;
+            for pt in &results {
+                if let Some(m) = extract_ind_ct_metrics(pt) {
+                    if m.q_diff > best_q {
+                        best_q = m.q_diff;
+                        best_fq = pt.freq_hz * 1e-9;
+                    }
+                    if let Some(e) = m.ct_sym_err {
+                        max_sym = max_sym.max(e);
+                    }
+                }
+            }
+            if let Some(m0) = extract_ind_ct_metrics(first) {
+                let l_gnd = m0.l_diff_ct_gnd_nh.map(|v| format!("{v:.4} nH")).unwrap_or_else(|| "N/A".into());
+                println!(
+                    "Multi-port RF metrics (3-port CT): L_diff={:.4} nH | L_diff(CT=0)={l_gnd} | Q_peak={best_q:.2} @ {best_fq:.2} GHz | max CT sym err={max_sym:.2e}",
+                    m0.l_diff_nh
+                );
+            }
+        } else if first.n_ports == 4 {
+            let mut best_il = f64::INFINITY;
+            let mut best_il_f = 0.0_f64;
+            let mut best_kq = 0.0_f64;
+            let mut best_kq_f = 0.0_f64;
+            for pt in &results {
+                if let Some(tm) = extract_transformer_metrics(pt) {
+                    if let Some(il) = tm.il_min_db {
+                        if il < best_il {
+                            best_il = il;
+                            best_il_f = pt.freq_hz * 1e-9;
+                        }
+                    }
+                    if tm.k_sqrt_qp_qs > best_kq {
+                        best_kq = tm.k_sqrt_qp_qs;
+                        best_kq_f = pt.freq_hz * 1e-9;
+                    }
+                }
+            }
+            if let Some(tm0) = extract_transformer_metrics(first) {
+                let il_str = if best_il.is_finite() { format!("{best_il:.2} dB @ {best_il_f:.2} GHz") } else { "N/A".into() };
+                println!(
+                    "Multi-port RF metrics (4-port Xfmr @ {:.2} GHz): Lp={:.4} nH | Ls={:.4} nH | M={:.4} nH | k={:.4} | max|k|sqrt(QpQs)={best_kq:.2} @ {best_kq_f:.2} GHz | IL_min={il_str}",
+                    first.freq_hz * 1e-9, tm0.lp_nh, tm0.ls_nh, tm0.m_nh, tm0.k
+                );
+            }
+            if req.label == "balun" {
+                // Report 3-port balun figures at the midpoint (or lowest IL_diff)
+                let mid = &results[results.len() / 2];
+                if let Some(bm) = extract_balun_metrics(mid) {
+                    println!(
+                        "Balun metrics (4->3 S-reduction @ {:.2} GHz): IL_diff={:.2} dB | S11={:.2} dB | dA={:+.3} dB | dPhi={:+.2} deg | CMRR={:.1} dB",
+                        mid.freq_hz * 1e-9, bm.il_diff_db, bm.s11_db, bm.amp_imb_db, bm.phase_imb_deg, bm.cmrr_db
+                    );
+                }
+            }
+        }
+    }
+
     if let Some(snp_path) = req.out_snp {
         let mut comments = vec![
             format!("Benchmark/Cell: {}", req.label),
@@ -191,7 +268,7 @@ fn run_single(req: &RunRequest<'_>) -> Result<(), String> {
 fn cmd_solve(args: SolveArgs) -> Result<(), String> {
     let stackup = Stackup::ihp_sg13g2(args.substrate_um)
         .map_err(|e| format!("invalid SG13G2 substrate height {}: {e}", args.substrate_um))?;
-    let (greens, greens_desc) = load_greens(args.lut_path.as_deref(), args.homogeneous_eps_r)?;
+    let (greens, greens_desc) = load_greens(args.lut_path.as_deref(), args.homogeneous_eps_r, args.substrate_um)?;
     let gds_bytes = fs::read(&args.gds_path)
         .map_err(|e| format!("failed to read {}: {e}", args.gds_path.display()))?;
     let freqs = build_freq_grid(args.f_start_hz, args.f_stop_hz, args.points, args.log_spaced);
@@ -219,7 +296,7 @@ fn cmd_solve(args: SolveArgs) -> Result<(), String> {
 fn cmd_benchmark(args: BenchmarkArgs) -> Result<(), String> {
     let stackup = Stackup::ihp_sg13g2(args.substrate_um)
         .map_err(|e| format!("invalid SG13G2 substrate height {}: {e}", args.substrate_um))?;
-    let (greens, greens_desc) = load_greens(args.lut_path.as_deref(), args.homogeneous_eps_r)?;
+    let (greens, greens_desc) = load_greens(args.lut_path.as_deref(), args.homogeneous_eps_r, args.substrate_um)?;
     let freqs = build_freq_grid(args.f_start_hz, args.f_stop_hz, args.points, true);
 
     if let Some(dir) = &args.out_dir {
@@ -235,7 +312,7 @@ fn cmd_benchmark(args: BenchmarkArgs) -> Result<(), String> {
             fs::write(&gds_out, &gds)
                 .map_err(|e| format!("failed to write {}: {e}", gds_out.display()))?;
             (
-                Some(dir.join(format!("{name}.s2p"))),
+                Some(dir.join(format!("{name}.s{}p", kind.n_ports()))),
                 Some(dir.join(format!("{name}.csv"))),
             )
         } else {

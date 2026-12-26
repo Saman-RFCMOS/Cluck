@@ -1,0 +1,10 @@
+[package]
+name = "em-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+em-solver = { path = "../em-solver" }
+gds-io = { path = "../gds-io" }
+serde = { workspace = true }

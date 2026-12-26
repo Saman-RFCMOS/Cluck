@@ -13,6 +13,7 @@ stackup-ihp = { path = "../stackup-ihp" }
 gds-io = { path = "../gds-io" }
 peec-mesher = { path = "../peec-mesher" }
 em-solver = { path = "../em-solver" }
+em-common = { path = "../em-common" }
 js-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true

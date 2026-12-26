@@ -169,6 +169,12 @@ impl CluckEngine {
             return Err("f_max_hz must be positive".into());
         }
         let quality = parse_quality(req.quality)?;
+        if matches!(self.greens, GreensModel::Stratified(_)) && (req.substrate_um - 300.0).abs() > 0.5 {
+            return Err(format!(
+                "bundled CLKG v1 LUT is baked for 300 um bulk (no substrate height in v1 header); switch to Homogeneous mode for {:.0} um",
+                req.substrate_um
+            ));
+        }
         let stackup = Stackup::ihp_sg13g2(req.substrate_um)
             .map_err(|e| format!("invalid SG13G2 substrate height {}: {e}", req.substrate_um))?;
         let layout = load_and_preprocess(
@@ -213,7 +219,7 @@ impl CluckEngine {
         f_max_hz: f64,
     ) -> Result<MeshStats, String> {
         let kind = BenchmarkKind::parse(name)
-            .ok_or_else(|| format!("unknown benchmark '{name}' (bar|ind1t|ind2t|txline)"))?;
+            .ok_or_else(|| format!("unknown benchmark '{name}' (bar|ind1t|ind2t|txline|ind_ct|xfmr_planar|xfmr_stacked|balun)"))?;
         let bytes = build_benchmark_gds(kind);
         self.load_gds(&LoadRequest {
             label: kind.name(),

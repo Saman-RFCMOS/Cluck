@@ -30,8 +30,12 @@ interface RuntimeProbe {
 const BENCHMARKS: Array<{ id: BenchmarkName; label: string; hint: string }> = [
   { id: "ind2t", label: "ind2t", hint: "2-turn spiral with SRF" },
   { id: "ind1t", label: "ind1t", hint: "1-turn octagonal inductor" },
+  { id: "ind_ct", label: "ind_ct", hint: "3-port center-tapped inductor" },
   { id: "txline", label: "txline", hint: "Shorted U-stub" },
-  { id: "bar", label: "bar", hint: "200 µm straight bar" },
+  { id: "xfmr_planar", label: "xfmr_planar", hint: "4-port planar transformer" },
+  { id: "xfmr_stacked", label: "xfmr_stacked", hint: "4-port stacked transformer" },
+  { id: "balun", label: "balun", hint: "4->3 stacked balun" },
+  { id: "bar", label: "bar", hint: "200 um straight bar" },
 ];
 
 function detectWasmSimd(): boolean {
@@ -64,6 +68,20 @@ function computePartialSummary(pts: PointExport[]): SweepSummary | null {
   let minPassiv = Infinity;
   let srfGhz: number | null = null;
 
+  let ctSymMax: number | null = null;
+  let lpLow: number | null = null;
+  let lsLow: number | null = null;
+  let kLow: number | null = null;
+  let kqPeak: number | null = null;
+  let fKqPeak: number | null = null;
+  let ilBest: number | null = null;
+  let fIlBest: number | null = null;
+  let balunIlBest: number | null = null;
+  let fBalunBest: number | null = null;
+  let balunCmrrBest: number | null = null;
+  let balunAmpBest: number | null = null;
+  let balunPhaseBest: number | null = null;
+
   for (const p of pts) {
     maxRecip = Math.max(maxRecip, p.reciprocity_err);
     minPassiv = Math.min(minPassiv, p.min_passivity_margin);
@@ -71,14 +89,41 @@ function computePartialSummary(pts: PointExport[]): SweepSummary | null {
       qPeak = p.q_diff;
       fQPeak = p.freq_ghz;
     }
+    if (p.ind_ct?.ct_sym_err != null) {
+      ctSymMax = ctSymMax === null ? p.ind_ct.ct_sym_err : Math.max(ctSymMax, p.ind_ct.ct_sym_err);
+    }
+    if (p.xfmr) {
+      if (kLow === null) {
+        lpLow = p.xfmr.lp_nh;
+        lsLow = p.xfmr.ls_nh;
+        kLow = p.xfmr.k;
+      }
+      if (p.xfmr.k_sqrt_qp_qs > 0 && (kqPeak === null || p.xfmr.k_sqrt_qp_qs > kqPeak)) {
+        kqPeak = p.xfmr.k_sqrt_qp_qs;
+        fKqPeak = p.freq_ghz;
+      }
+      if (p.xfmr.il_min_db != null && (ilBest === null || p.xfmr.il_min_db < ilBest)) {
+        ilBest = p.xfmr.il_min_db;
+        fIlBest = p.freq_ghz;
+      }
+    }
+    if (p.balun && (balunIlBest === null || p.balun.il_diff_db < balunIlBest)) {
+      balunIlBest = p.balun.il_diff_db;
+      fBalunBest = p.freq_ghz;
+      balunCmrrBest = p.balun.cmrr_db;
+      balunAmpBest = p.balun.amp_imb_db;
+      balunPhaseBest = p.balun.phase_imb_deg;
+    }
   }
   const lLow = pts.find((p) => p.l_diff_nh !== null)?.l_diff_nh ?? null;
 
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i];
     const b = pts[i + 1];
-    if (a.q_diff !== null && b.q_diff !== null && a.q_diff > 0 && b.q_diff <= 0) {
-      const t = a.q_diff / (a.q_diff - b.q_diff);
+    const la = a.ind_ct?.l_diff_nh ?? a.l_diff_nh;
+    const lb = b.ind_ct?.l_diff_nh ?? b.l_diff_nh;
+    if (la !== null && lb !== null && la > 0 && lb <= 0) {
+      const t = la / (la - lb);
       srfGhz = a.freq_ghz + t * (b.freq_ghz - a.freq_ghz);
       break;
     }
@@ -92,6 +137,19 @@ function computePartialSummary(pts: PointExport[]): SweepSummary | null {
     srf_ghz: srfGhz,
     max_reciprocity_err: maxRecip,
     min_passivity_margin: Number.isFinite(minPassiv) ? minPassiv : 0,
+    ct_sym_err_max: ctSymMax,
+    lp_low_nh: lpLow,
+    ls_low_nh: lsLow,
+    k_low: kLow,
+    k_sqrt_qp_qs_peak: kqPeak,
+    f_kq_peak_ghz: fKqPeak,
+    il_min_best_db: ilBest,
+    f_il_min_ghz: fIlBest,
+    balun_il_best_db: balunIlBest,
+    f_balun_il_best_ghz: fBalunBest,
+    balun_cmrr_at_best_db: balunCmrrBest,
+    balun_amp_imb_at_best_db: balunAmpBest,
+    balun_phase_imb_at_best_deg: balunPhaseBest,
   };
 }
 
@@ -605,7 +663,8 @@ export function App() {
               <button
                 type="button"
                 className={greensMode === "stratified" ? "active" : ""}
-                disabled={!hasLut}
+                disabled={!hasLut || Math.abs(substrateUm - 300) > 0.5}
+                title={Math.abs(substrateUm - 300) > 0.5 ? "Bundled CLKG v1 LUT is baked for 300 um bulk" : undefined}
                 onClick={() => setGreensMode("stratified")}
               >
                 Stratified
@@ -622,7 +681,13 @@ export function App() {
             <div className="field-row">
               <div className="field">
                 <label htmlFor="sub-h">Si bulk [µm]</label>
-                <select id="sub-h" value={substrateUm} onChange={(e) => setSubstrateUm(Number(e.target.value))}>
+                <select id="sub-h" value={substrateUm} onChange={(e) => {
+                  const h = Number(e.target.value);
+                  setSubstrateUm(h);
+                  if (Math.abs(h - 300) > 0.5 && greensMode === "stratified") {
+                    setGreensMode("homogeneous");
+                  }
+                }}>
                   <option value={300}>300</option>
                   <option value={200}>200</option>
                 </select>
@@ -636,6 +701,12 @@ export function App() {
                 </select>
               </div>
             </div>
+
+            {Math.abs(substrateUm - 300) > 0.5 && (
+              <div style={{ fontSize: 11, color: "#d98a2b", marginTop: 6, lineHeight: 1.35 }}>
+                Bundled CLKG v1 LUT is baked for 300 µm bulk; using homogeneous εr for {substrateUm} µm.
+              </div>
+            )}
 
             {greensMode === "homogeneous" && (
               <div className="field">
@@ -802,88 +873,220 @@ export function App() {
           )}
 
           <section className="kpi-strip">
-            <div className="kpi">
-              <div className="kpi-label">R_dc</div>
-              <div className="kpi-value">
-                {displaySummary?.r_dc_ohm != null ? (
+            {(() => {
+              const nPorts = activePoints[0]?.n_ports ?? stats?.n_ports ?? 2;
+              const isBalunView = nPorts === 4 && sourceMode === "benchmark" && benchmark === "balun";
+              const solveCard = (
+                <div className="kpi">
+                  <div className="kpi-label">Solve time</div>
+                  <div className="kpi-value">
+                    {msPerPt !== null ? (
+                      <>
+                        {msPerPt.toFixed(0)}
+                        <span className="kpi-unit">ms/pt</span>
+                      </>
+                    ) : "—"}
+                  </div>
+                  <div className="kpi-sub">
+                    {running
+                      ? `${progress.done}/${progress.total} pts`
+                      : lastElapsedMs !== null
+                        ? `${(lastElapsedMs / 1000).toFixed(2)} s total`
+                        : "idle"}
+                  </div>
+                </div>
+              );
+              const recipCard = (
+                <div className="kpi">
+                  <div className="kpi-label">Reciprocity err</div>
+                  <div className="kpi-value">
+                    {displaySummary ? displaySummary.max_reciprocity_err.toExponential(2) : "—"}
+                  </div>
+                  <div className="kpi-sub">max |Sᵢⱼ − Sⱼᵢ|</div>
+                </div>
+              );
+              const passivCard = (
+                <div className="kpi">
+                  <div className="kpi-label">Passivity margin</div>
+                  <div className="kpi-value">
+                    {displaySummary ? displaySummary.min_passivity_margin.toExponential(2) : "—"}
+                  </div>
+                  <div className="kpi-sub">min(1 − Σ|S|²)</div>
+                </div>
+              );
+
+              if (isBalunView) {
+                return (
                   <>
-                    {displaySummary.r_dc_ohm.toFixed(4)}
-                    <span className="kpi-unit">Ω</span>
+                    <div className="kpi">
+                      <div className="kpi-label">IL_diff (best)</div>
+                      <div className="kpi-value">
+                        {displaySummary?.balun_il_best_db != null ? (
+                          <>
+                            {displaySummary.balun_il_best_db.toFixed(2)}
+                            <span className="kpi-unit">dB</span>
+                          </>
+                        ) : "—"}
+                      </div>
+                      <div className="kpi-sub">
+                        {displaySummary?.f_balun_il_best_ghz != null
+                          ? `@ ${displaySummary.f_balun_il_best_ghz.toFixed(1)} GHz`
+                          : "4→3 reduction"}
+                      </div>
+                    </div>
+                    <div className="kpi">
+                      <div className="kpi-label">CMRR @ best</div>
+                      <div className="kpi-value">
+                        {displaySummary?.balun_cmrr_at_best_db != null ? (
+                          <>
+                            {displaySummary.balun_cmrr_at_best_db.toFixed(1)}
+                            <span className="kpi-unit">dB</span>
+                          </>
+                        ) : "—"}
+                      </div>
+                      <div className="kpi-sub">diff / comm</div>
+                    </div>
+                    <div className="kpi">
+                      <div className="kpi-label">ΔA / Δφ</div>
+                      <div className="kpi-value">
+                        {displaySummary?.balun_amp_imb_at_best_db != null &&
+                        displaySummary?.balun_phase_imb_at_best_deg != null
+                          ? `${displaySummary.balun_amp_imb_at_best_db >= 0 ? "+" : ""}${displaySummary.balun_amp_imb_at_best_db.toFixed(2)} / ${displaySummary.balun_phase_imb_at_best_deg >= 0 ? "+" : ""}${displaySummary.balun_phase_imb_at_best_deg.toFixed(1)}°`
+                          : "—"}
+                      </div>
+                      <div className="kpi-sub">dB / deg @ best</div>
+                    </div>
+                    <div className="kpi">
+                      <div className="kpi-label">k_low</div>
+                      <div className="kpi-value">
+                        {displaySummary?.k_low != null ? displaySummary.k_low.toFixed(3) : "—"}
+                      </div>
+                      <div className="kpi-sub">coupling coeff</div>
+                    </div>
+                    {recipCard}
+                    {passivCard}
+                    {solveCard}
                   </>
-                ) : "—"}
-              </div>
-              <div className="kpi-sub">2-port DC</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">L_low</div>
-              <div className="kpi-value">
-                {displaySummary?.l_low_nh != null ? (
+                );
+              }
+
+              if (nPorts === 4) {
+                return (
                   <>
-                    {displaySummary.l_low_nh.toFixed(4)}
-                    <span className="kpi-unit">nH</span>
+                    <div className="kpi">
+                      <div className="kpi-label">Lp / Ls</div>
+                      <div className="kpi-value">
+                        {displaySummary?.lp_low_nh != null && displaySummary?.ls_low_nh != null ? (
+                          <>
+                            {displaySummary.lp_low_nh.toFixed(3)} / {displaySummary.ls_low_nh.toFixed(3)}
+                            <span className="kpi-unit">nH</span>
+                          </>
+                        ) : "—"}
+                      </div>
+                      <div className="kpi-sub">f_start self L</div>
+                    </div>
+                    <div className="kpi">
+                      <div className="kpi-label">k_low</div>
+                      <div className="kpi-value">
+                        {displaySummary?.k_low != null ? displaySummary.k_low.toFixed(3) : "—"}
+                      </div>
+                      <div className="kpi-sub">M / √(Lp·Ls)</div>
+                    </div>
+                    <div className="kpi">
+                      <div className="kpi-label">|k|√(QpQs)</div>
+                      <div className="kpi-value">
+                        {displaySummary?.k_sqrt_qp_qs_peak != null ? displaySummary.k_sqrt_qp_qs_peak.toFixed(2) : "—"}
+                      </div>
+                      <div className="kpi-sub">
+                        {displaySummary?.f_kq_peak_ghz != null ? `@ ${displaySummary.f_kq_peak_ghz.toFixed(1)} GHz` : "peak FoM"}
+                      </div>
+                    </div>
+                    <div className="kpi">
+                      <div className="kpi-label">IL_min (best)</div>
+                      <div className="kpi-value">
+                        {displaySummary?.il_min_best_db != null ? (
+                          <>
+                            {displaySummary.il_min_best_db.toFixed(2)}
+                            <span className="kpi-unit">dB</span>
+                          </>
+                        ) : "—"}
+                      </div>
+                      <div className="kpi-sub">
+                        {displaySummary?.f_il_min_ghz != null ? `@ ${displaySummary.f_il_min_ghz.toFixed(1)} GHz` : "G_max"}
+                      </div>
+                    </div>
+                    {recipCard}
+                    {passivCard}
+                    {solveCard}
                   </>
-                ) : "—"}
-              </div>
-              <div className="kpi-sub">f_start diff</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">Q_peak</div>
-              <div className="kpi-value">
-                {displaySummary?.q_peak != null ? displaySummary.q_peak.toFixed(2) : "—"}
-              </div>
-              <div className="kpi-sub">
-                {displaySummary?.f_q_peak_ghz != null ? `@ ${displaySummary.f_q_peak_ghz.toFixed(2)} GHz` : "—"}
-              </div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">SRF</div>
-              <div className="kpi-value">
-                {displaySummary?.srf_ghz != null ? (
-                  <>
-                    {displaySummary.srf_ghz.toFixed(2)}
-                    <span className="kpi-unit">GHz</span>
-                  </>
-                ) : activePoints.length > 0 ? (
-                  <>
-                    &gt;{activePoints[activePoints.length - 1].freq_ghz.toFixed(0)}
-                    <span className="kpi-unit">GHz</span>
-                  </>
-                ) : "—"}
-              </div>
-              <div className="kpi-sub">Im(Z_diff) = 0</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">Reciprocity err</div>
-              <div className="kpi-value">
-                {displaySummary ? displaySummary.max_reciprocity_err.toExponential(2) : "—"}
-              </div>
-              <div className="kpi-sub">max |Sᵢⱼ − Sⱼᵢ|</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">Passivity margin</div>
-              <div className="kpi-value">
-                {displaySummary ? displaySummary.min_passivity_margin.toExponential(2) : "—"}
-              </div>
-              <div className="kpi-sub">min(1 − Σ|S|²)</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">Solve time</div>
-              <div className="kpi-value">
-                {msPerPt !== null ? (
-                  <>
-                    {msPerPt.toFixed(0)}
-                    <span className="kpi-unit">ms/pt</span>
-                  </>
-                ) : "—"}
-              </div>
-              <div className="kpi-sub">
-                {running
-                  ? `${progress.done}/${progress.total} pts`
-                  : lastElapsedMs !== null
-                    ? `${(lastElapsedMs / 1000).toFixed(2)} s total`
-                    : "idle"}
-              </div>
-            </div>
+                );
+              }
+
+              return (
+                <>
+                  <div className="kpi">
+                    <div className="kpi-label">{nPorts === 3 ? "CT sym err" : "R_dc"}</div>
+                    <div className="kpi-value">
+                      {nPorts === 3 ? (
+                        displaySummary?.ct_sym_err_max != null ? (
+                          <>
+                            {(displaySummary.ct_sym_err_max * 100).toFixed(2)}
+                            <span className="kpi-unit">%</span>
+                          </>
+                        ) : "—"
+                      ) : displaySummary?.r_dc_ohm != null ? (
+                        <>
+                          {displaySummary.r_dc_ohm.toFixed(4)}
+                          <span className="kpi-unit">Ω</span>
+                        </>
+                      ) : "—"}
+                    </div>
+                    <div className="kpi-sub">{nPorts === 3 ? "max |S11−S22|" : "2-port DC"}</div>
+                  </div>
+                  <div className="kpi">
+                    <div className="kpi-label">L_low</div>
+                    <div className="kpi-value">
+                      {displaySummary?.l_low_nh != null ? (
+                        <>
+                          {displaySummary.l_low_nh.toFixed(4)}
+                          <span className="kpi-unit">nH</span>
+                        </>
+                      ) : "—"}
+                    </div>
+                    <div className="kpi-sub">f_start diff</div>
+                  </div>
+                  <div className="kpi">
+                    <div className="kpi-label">Q_peak</div>
+                    <div className="kpi-value">
+                      {displaySummary?.q_peak != null ? displaySummary.q_peak.toFixed(2) : "—"}
+                    </div>
+                    <div className="kpi-sub">
+                      {displaySummary?.f_q_peak_ghz != null ? `@ ${displaySummary.f_q_peak_ghz.toFixed(2)} GHz` : "—"}
+                    </div>
+                  </div>
+                  <div className="kpi">
+                    <div className="kpi-label">SRF</div>
+                    <div className="kpi-value">
+                      {displaySummary?.srf_ghz != null ? (
+                        <>
+                          {displaySummary.srf_ghz.toFixed(2)}
+                          <span className="kpi-unit">GHz</span>
+                        </>
+                      ) : activePoints.length > 0 ? (
+                        <>
+                          &gt;{activePoints[activePoints.length - 1].freq_ghz.toFixed(0)}
+                          <span className="kpi-unit">GHz</span>
+                        </>
+                      ) : "—"}
+                    </div>
+                    <div className="kpi-sub">Im(Z_diff) = 0</div>
+                  </div>
+                  {recipCard}
+                  {passivCard}
+                  {solveCard}
+                </>
+              );
+            })()}
           </section>
 
           <section className="top-split">
@@ -891,7 +1094,7 @@ export function App() {
             <SmithChart points={activePoints} />
           </section>
 
-          <RfPlots points={activePoints} summary={displaySummary} />
+          <RfPlots points={activePoints} summary={displaySummary} isBalun={sourceMode === "benchmark" && benchmark === "balun"} />
 
           <section className="card">
             <div className="card-head">
@@ -904,41 +1107,113 @@ export function App() {
               </div>
             </div>
             <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>f [GHz]</th>
-                    <th>R_diff [Ω]</th>
-                    <th>L_diff [nH]</th>
-                    <th>Q_diff</th>
-                    <th>S11 [dB]</th>
-                    <th>S21 [dB]</th>
-                    <th>Recip err</th>
-                    <th>Passiv min</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activePoints.map((p) => (
-                    <tr key={p.freq_hz}>
-                      <td>{p.freq_ghz.toFixed(3)}</td>
-                      <td>{p.r_diff_ohm !== null ? p.r_diff_ohm.toFixed(4) : "—"}</td>
-                      <td>{p.l_diff_nh !== null ? p.l_diff_nh.toFixed(4) : "—"}</td>
-                      <td>{p.q_diff !== null ? p.q_diff.toFixed(2) : "—"}</td>
-                      <td>{p.s11_db.toFixed(2)}</td>
-                      <td>{p.s21_db !== null ? p.s21_db.toFixed(2) : "—"}</td>
-                      <td>{p.reciprocity_err.toExponential(2)}</td>
-                      <td>{p.min_passivity_margin.toExponential(2)}</td>
-                    </tr>
-                  ))}
-                  {activePoints.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="table-empty">
-                        No sweep points yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+              {(() => {
+                const nPorts = activePoints[0]?.n_ports ?? stats?.n_ports ?? 2;
+                const isBalunView = nPorts === 4 && sourceMode === "benchmark" && benchmark === "balun";
+                if (isBalunView) {
+                  return (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>f [GHz]</th>
+                          <th>IL_diff [dB]</th>
+                          <th>S11 [dB]</th>
+                          <th>ΔA [dB]</th>
+                          <th>Δφ [deg]</th>
+                          <th>CMRR [dB]</th>
+                          <th>Recip err</th>
+                          <th>Passiv min</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activePoints.map((p) => (
+                          <tr key={p.freq_hz}>
+                            <td>{p.freq_ghz.toFixed(3)}</td>
+                            <td>{p.balun ? p.balun.il_diff_db.toFixed(2) : "—"}</td>
+                            <td>{p.balun ? p.balun.s11_db.toFixed(2) : "—"}</td>
+                            <td>{p.balun ? p.balun.amp_imb_db.toFixed(3) : "—"}</td>
+                            <td>{p.balun ? p.balun.phase_imb_deg.toFixed(2) : "—"}</td>
+                            <td>{p.balun ? p.balun.cmrr_db.toFixed(1) : "—"}</td>
+                            <td>{p.reciprocity_err.toExponential(2)}</td>
+                            <td>{p.min_passivity_margin.toExponential(2)}</td>
+                          </tr>
+                        ))}
+                        {activePoints.length === 0 && (
+                          <tr><td colSpan={8} className="table-empty">No sweep points yet.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  );
+                }
+                if (nPorts === 4) {
+                  return (
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>f [GHz]</th>
+                          <th>Lp [nH]</th>
+                          <th>Ls [nH]</th>
+                          <th>k</th>
+                          <th>|k|√(QpQs)</th>
+                          <th>IL_min [dB]</th>
+                          <th>Recip err</th>
+                          <th>Passiv min</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activePoints.map((p) => (
+                          <tr key={p.freq_hz}>
+                            <td>{p.freq_ghz.toFixed(3)}</td>
+                            <td>{p.xfmr ? p.xfmr.lp_nh.toFixed(4) : "—"}</td>
+                            <td>{p.xfmr ? p.xfmr.ls_nh.toFixed(4) : "—"}</td>
+                            <td>{p.xfmr ? p.xfmr.k.toFixed(4) : "—"}</td>
+                            <td>{p.xfmr ? p.xfmr.k_sqrt_qp_qs.toFixed(2) : "—"}</td>
+                            <td>{p.xfmr?.il_min_db != null ? p.xfmr.il_min_db.toFixed(2) : "—"}</td>
+                            <td>{p.reciprocity_err.toExponential(2)}</td>
+                            <td>{p.min_passivity_margin.toExponential(2)}</td>
+                          </tr>
+                        ))}
+                        {activePoints.length === 0 && (
+                          <tr><td colSpan={8} className="table-empty">No sweep points yet.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  );
+                }
+                return (
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>f [GHz]</th>
+                        <th>R_diff [Ω]</th>
+                        <th>L_diff [nH]</th>
+                        <th>Q_diff</th>
+                        <th>S11 [dB]</th>
+                        <th>S21 [dB]</th>
+                        <th>Recip err</th>
+                        <th>Passiv min</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activePoints.map((p) => (
+                        <tr key={p.freq_hz}>
+                          <td>{p.freq_ghz.toFixed(3)}</td>
+                          <td>{p.r_diff_ohm !== null ? p.r_diff_ohm.toFixed(4) : "—"}</td>
+                          <td>{p.l_diff_nh !== null ? p.l_diff_nh.toFixed(4) : "—"}</td>
+                          <td>{p.q_diff !== null ? p.q_diff.toFixed(2) : "—"}</td>
+                          <td>{p.s11_db.toFixed(2)}</td>
+                          <td>{p.s21_db !== null ? p.s21_db.toFixed(2) : "—"}</td>
+                          <td>{p.reciprocity_err.toExponential(2)}</td>
+                          <td>{p.min_passivity_margin.toExponential(2)}</td>
+                        </tr>
+                      ))}
+                      {activePoints.length === 0 && (
+                        <tr><td colSpan={8} className="table-empty">No sweep points yet.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                );
+              })()}
             </div>
           </section>
         </main>

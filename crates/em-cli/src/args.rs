@@ -61,8 +61,8 @@ Cluck 2.5D Stratified PEEC EM Solver CLI (IHP SG13G2)
 
 USAGE:
   em-cli solve --gds <file.gds> [OPTIONS]
-  em-cli benchmark --name <bar|ind1t|ind2t|txline|all> [OPTIONS]
-  em-cli gen-gds --name <bar|ind1t|ind2t|txline> --out <file.gds>
+  em-cli benchmark --name <bar|ind1t|ind2t|txline|ind_ct|xfmr_planar|xfmr_stacked|balun|all> [OPTIONS]
+  em-cli gen-gds --name <bar|ind1t|ind2t|txline|ind_ct|xfmr_planar|xfmr_stacked|balun> --out <file.gds>
 
 COMMON OPTIONS:
   --substrate <300|200>         SG13G2 bulk thickness in um (default: 300)
@@ -85,7 +85,7 @@ SOLVE OPTIONS:
   --format <ri|ma>              Touchstone data format (default: ri)
 
 BENCHMARK OPTIONS:
-  --out-dir <dir>               Write .gds, .s2p, and .csv outputs into <dir>
+  --out-dir <dir>               Write .gds, .sNp, and .csv outputs into <dir>
 "
 }
 
@@ -249,7 +249,7 @@ fn parse_benchmark(args: &[String]) -> Result<Command, String> {
         BenchmarkKind::all().to_vec()
     } else {
         vec![BenchmarkKind::parse(&name)
-            .ok_or_else(|| format!("unknown benchmark '{name}' (bar|ind1t|ind2t|txline|all)"))?]
+            .ok_or_else(|| format!("unknown benchmark '{name}' (bar|ind1t|ind2t|txline|ind_ct|xfmr_planar|xfmr_stacked|balun|all)"))?]
     };
 
     Ok(Command::Benchmark(BenchmarkArgs {
@@ -280,7 +280,7 @@ fn parse_gen_gds(args: &[String]) -> Result<Command, String> {
         }
         i += 1;
     }
-    let name = name.ok_or_else(|| "gen-gds requires --name <bar|ind1t|ind2t|txline>".to_string())?;
+    let name = name.ok_or_else(|| "gen-gds requires --name <bar|ind1t|ind2t|txline|ind_ct|xfmr_planar|xfmr_stacked|balun>".to_string())?;
     let kind = BenchmarkKind::parse(&name)
         .ok_or_else(|| format!("unknown benchmark '{name}'"))?;
     let out_path = out_path.ok_or_else(|| "gen-gds requires --out <file.gds>".to_string())?;

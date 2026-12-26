@@ -1,4 +1,12 @@
-export type BenchmarkName = "bar" | "ind1t" | "ind2t" | "txline";
+export type BenchmarkName =
+  | "bar"
+  | "ind1t"
+  | "ind2t"
+  | "txline"
+  | "ind_ct"
+  | "xfmr_planar"
+  | "xfmr_stacked"
+  | "balun";
 export type MeshQuality = "interactive" | "uniform" | "signoff";
 export type TouchstoneFmt = "ri" | "ma";
 export type GreensMode = "stratified" | "homogeneous";
@@ -6,6 +14,33 @@ export type GreensMode = "stratified" | "homogeneous";
 export interface ComplexVal {
   re: number;
   im: number;
+}
+
+export interface IndCtMetrics {
+  r_diff_ohm: number;
+  l_diff_nh: number;
+  q_diff: number;
+  l_diff_ct_gnd_nh: number | null;
+  ct_sym_err: number | null;
+}
+
+export interface TransformerMetrics {
+  lp_nh: number;
+  ls_nh: number;
+  m_nh: number;
+  k: number;
+  qp: number;
+  qs: number;
+  k_sqrt_qp_qs: number;
+  il_min_db: number | null;
+}
+
+export interface BalunMetrics {
+  il_diff_db: number;
+  s11_db: number;
+  amp_imb_db: number;
+  phase_imb_deg: number;
+  cmrr_db: number;
 }
 
 export interface LutInfo {
@@ -39,6 +74,9 @@ export interface PointExport {
   s21_db: number | null;
   reciprocity_err: number;
   min_passivity_margin: number;
+  ind_ct: IndCtMetrics | null;
+  xfmr: TransformerMetrics | null;
+  balun: BalunMetrics | null;
   s_matrix: ComplexVal[];
   z_matrix: ComplexVal[];
 }
@@ -51,6 +89,19 @@ export interface SweepSummary {
   srf_ghz: number | null;
   max_reciprocity_err: number;
   min_passivity_margin: number;
+  ct_sym_err_max: number | null;
+  lp_low_nh: number | null;
+  ls_low_nh: number | null;
+  k_low: number | null;
+  k_sqrt_qp_qs_peak: number | null;
+  f_kq_peak_ghz: number | null;
+  il_min_best_db: number | null;
+  f_il_min_ghz: number | null;
+  balun_il_best_db: number | null;
+  f_balun_il_best_ghz: number | null;
+  balun_cmrr_at_best_db: number | null;
+  balun_amp_imb_at_best_db: number | null;
+  balun_phase_imb_at_best_deg: number | null;
 }
 
 export interface SweepExport {
