@@ -1,0 +1,150 @@
+{
+  "audits": {
+    "/tmp/cluck_mB": [
+      {
+        "file": "balun.s4p",
+        "n_ports": 4,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 9.999999960041972e-12,
+        "min_passiv_eig": 5.878046950623082e-06,
+        "first_nonpassive_ghz": null
+      },
+      {
+        "file": "bar.s2p",
+        "n_ports": 2,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 0.0,
+        "min_passiv_eig": 2.365806389924372e-05,
+        "first_nonpassive_ghz": null,
+        "min_cm_passiv": 2.365806389925673e-05,
+        "min_dm_passiv": 0.008761908481395242,
+        "r_low_ohm": 0.22001283317558773,
+        "l_low_nh": 0.15003824238066307,
+        "q_peak": 36.425318851529624,
+        "f_qpeak_ghz": 43.361697150000005,
+        "srf_ghz": null
+      },
+      {
+        "file": "ind1t.s2p",
+        "n_ports": 2,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 0.0,
+        "min_passiv_eig": 0.00016747086111257477,
+        "first_nonpassive_ghz": null,
+        "min_cm_passiv": 0.00016747086111301712,
+        "min_dm_passiv": 0.04296632934864841,
+        "r_low_ohm": 1.0978856021307593,
+        "l_low_nh": 0.5283378571973805,
+        "q_peak": 24.82296617668802,
+        "f_qpeak_ghz": 28.92671968,
+        "srf_ghz": null
+      },
+      {
+        "file": "ind2t.s2p",
+        "n_ports": 2,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 0.0,
+        "min_passiv_eig": 0.0003367960850823373,
+        "first_nonpassive_ghz": null,
+        "min_cm_passiv": 0.0003367961120993579,
+        "min_dm_passiv": 0.05610865500924156,
+        "r_low_ohm": 1.8542137792726407,
+        "l_low_nh": 1.5138863175025483,
+        "q_peak": 25.805831916280592,
+        "f_qpeak_ghz": 8.58772112,
+        "srf_ghz": 40.03963996352998
+      },
+      {
+        "file": "ind_ct.s3p",
+        "n_ports": 3,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 0.0,
+        "min_passiv_eig": 0.0002542095631660993,
+        "first_nonpassive_ghz": null
+      },
+      {
+        "file": "txline.s2p",
+        "n_ports": 2,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 0.0,
+        "min_passiv_eig": 5.5605643889447207e-05,
+        "first_nonpassive_ghz": null,
+        "min_cm_passiv": 5.560564388951139e-05,
+        "min_dm_passiv": 0.01813953328914153,
+        "r_low_ohm": 0.45764891204134983,
+        "l_low_nh": 0.13222398353741951,
+        "q_peak": 11.659566353712101,
+        "f_qpeak_ghz": 65.0,
+        "srf_ghz": null
+      },
+      {
+        "file": "xfmr_planar.s4p",
+        "n_ports": 4,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 9.999999146890343e-14,
+        "min_passiv_eig": 1.947174267479128e-05,
+        "first_nonpassive_ghz": null
+      },
+      {
+        "file": "xfmr_stacked.s4p",
+        "n_ports": 4,
+        "f_min_ghz": 0.1,
+        "f_max_ghz": 65.0,
+        "n_pts": 17,
+        "max_recip_err": 9.999999960041972e-13,
+        "min_passiv_eig": 4.826720559004424e-06,
+        "first_nonpassive_ghz": null
+      }
+    ],
+    "/tmp/cluck_mB_hi": [
+      {
+        "file": "bar.s2p",
+        "n_ports": 2,
+        "f_min_ghz": 60.00000000000001,
+        "f_max_ghz": 110.0,
+        "n_pts": 21,
+        "max_recip_err": 0.0,
+        "min_passiv_eig": -0.04185097392098265,
+        "first_nonpassive_ghz": 83.74020881,
+        "min_cm_passiv": -0.04185097392098136,
+        "min_dm_passiv": 0.06349306860946147,
+        "r_low_ohm": 2.2451805320420917,
+        "l_low_nh": 0.16113944568079241,
+        "q_peak": 27.057129252436525,
+        "f_qpeak_ghz": 60.00000000000001,
+        "srf_ghz": null
+      },
+      {
+        "file": "txline.s2p",
+        "n_ports": 2,
+        "f_min_ghz": 60.00000000000001,
+        "f_max_ghz": 110.0,
+        "n_pts": 21,
+        "max_recip_err": 0.0,
+        "min_passiv_eig": -0.03800584993884653,
+        "first_nonpassive_ghz": 86.31695498,
+        "min_cm_passiv": -0.038005849938210545,
+        "min_dm_passiv": 0.14463672164081154,
+        "r_low_ohm": 4.82099907576373,
+        "l_low_nh": 0.12845920802101482,
+        "q_peak": 10.794206674405988,
+        "f_qpeak_ghz": 91.71075204,
+        "srf_ghz": null
+      }
+    ]
+  }
+}
